@@ -1,0 +1,17 @@
+{
+  "name": "nullroute-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NullRoute Browser: a privacy-first desktop browser on Electron (Chromium)",
+  "main": "src/main.js",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.js",
+    "test:unit": "node --test tests/omnibox.test.js tests/history.test.js"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "playwright": "1.49.1"
+  }
+}

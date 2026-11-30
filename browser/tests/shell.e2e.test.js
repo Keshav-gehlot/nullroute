@@ -1,0 +1,133 @@
+'use strict';
+// End-to-end: launches the real Electron app and drives the toolbar UI.
+// Linux CI needs a display: run under `xvfb-run -a`.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const http = require('http');
+const { _electron: electron } = require('playwright');
+
+const page = (title, body = '') => `<!doctype html><title>${title}</title><body>${body}</body>`;
+let server, base, app, ui, profile;
+
+const tabs = () => ui.evaluate(() => window.nr.getTabs());
+const activeTab = async () => (await tabs()).find((t) => t.active);
+async function waitFor(fn, what) {
+  for (let i = 0; i < 100; i++) {
+    const v = await fn();
+    if (v) return v;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.fail(`timed out waiting for ${what}`);
+}
+const waitUrl = (suffix) => waitFor(async () => (await activeTab())?.url.endsWith(suffix) && !(await activeTab()).loading, suffix);
+
+test.before(async () => {
+  server = http.createServer((req, res) => {
+    res.setHeader('content-type', 'text/html');
+    if (req.url === '/a') return res.end(page('Page A', '<a id="b" href="/b">b</a>'));
+    if (req.url === '/b') return res.end(page('Page B'));
+    if (req.url === '/popup') return res.end(page('Opener', '<a id="p" href="/a" target="_blank">p</a><a id="f" href="file:///etc/hostname">f</a>'));
+    res.statusCode = 404;
+    res.end(page('Not found'));
+  }).listen(0, '127.0.0.1');
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nr-profile-'));
+  app = await electron.launch({
+    args: [path.join(__dirname, '..'), '--no-sandbox'],
+    env: { ...process.env, NULLROUTE_PROFILE: profile },
+  });
+  ui = await app.firstWindow();
+  await waitFor(async () => (await tabs()).length === 1, 'first tab');
+});
+
+test.after(async () => {
+  await app?.close();
+  server?.close();
+});
+
+test('address bar navigates and back/forward work', async () => {
+  await ui.fill('#address', `${base}/a`);
+  await ui.press('#address', 'Enter');
+  await waitUrl('/a');
+  assert.equal((await activeTab()).title, 'Page A');
+
+  await ui.evaluate((u) => window.nr.go(u), `${base}/b`);
+  await waitUrl('/b');
+  assert.equal(await ui.inputValue('#address'), `${base}/b`);
+  assert.ok(await ui.isEnabled('#back'));
+
+  await ui.click('#back');
+  await waitUrl('/a');
+  assert.ok(await ui.isEnabled('#forward'));
+  await ui.click('#forward');
+  await waitUrl('/b');
+});
+
+test('address bar refuses file: and javascript: input', async () => {
+  for (const bad of ['file:///etc/passwd', 'javascript:alert(1)']) {
+    assert.equal(await ui.evaluate((u) => window.nr.go(u), bad), false);
+  }
+  assert.ok((await activeTab()).url.endsWith('/b'));
+});
+
+test('tabs open, switch and close', async () => {
+  await ui.click('#new-tab');
+  await waitFor(async () => (await tabs()).length === 2, 'second tab');
+  let t = await tabs();
+  assert.equal(t[1].active, true);
+  assert.equal(await ui.inputValue('#address'), '');
+
+  await ui.click(`.tab[data-id="${t[0].id}"]`);
+  await waitFor(async () => (await tabs())[0].active, 'switch to first tab');
+  assert.equal(await ui.inputValue('#address'), `${base}/b`);
+
+  await ui.click(`.tab[data-id="${t[1].id}"] .close`);
+  await waitFor(async () => (await tabs()).length === 1, 'tab closed');
+  assert.equal((await tabs())[0].active, true);
+});
+
+test('target=_blank opens a new tab; file: links are blocked', async () => {
+  await ui.evaluate((u) => window.nr.go(u), `${base}/popup`);
+  await waitUrl('/popup');
+  const before = (await tabs()).length;
+  // Click inside the page through the main process (pages get no test hooks).
+  await app.evaluate(({ webContents }, ) => {
+    const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith('/popup'));
+    return wc.executeJavaScript('document.getElementById("p").click(); document.getElementById("f").click()', true);
+  });
+  await waitFor(async () => (await tabs()).length === before + 1, 'popup tab');
+  await waitFor(async () => (await tabs()).some((t) => t.url.endsWith('/a')), 'popup tab loads /a');
+  const urls = (await tabs()).map((t) => t.url);
+  assert.ok(!urls.some((u) => u.startsWith('file:')));
+});
+
+test('history records visits, searches, reopens and clears', async () => {
+  const list = await ui.evaluate(() => window.nr.historyList(''));
+  const urls = list.map((h) => h.url);
+  for (const p of ['/a', '/b', '/popup']) assert.ok(urls.includes(base + p), p);
+  assert.equal(list.find((h) => h.url === `${base}/a`).title, 'Page A');
+
+  await ui.click('#history-btn');
+  assert.ok(await ui.isVisible('#history'));
+  await ui.fill('#history-q', 'Page B');
+  await waitFor(async () => {
+    const rows = await ui.locator('#history-list .u').allTextContents();
+    return rows.length > 0 && rows.every((u) => u === `${base}/b`);
+  }, 'filtered history');
+  await ui.locator('#history-list button').first().click();
+  await waitUrl('/b');
+  assert.ok(await ui.isHidden('#history'));
+
+  assert.ok(fs.existsSync(path.join(profile, 'history.json')), 'history persisted in profile');
+  await ui.evaluate(() => window.nr.historyClear());
+  assert.equal((await ui.evaluate(() => window.nr.historyList(''))).length, 0);
+});
+
+test('closing the last tab leaves a fresh blank tab', async () => {
+  for (const t of await tabs()) await ui.evaluate((id) => window.nr.closeTab(id), t.id);
+  await waitFor(async () => { const t = await tabs(); return t.length === 1 && t[0].url === 'about:blank'; }, 'blank tab');
+});

@@ -449,6 +449,8 @@ make test         # compiler tests + Chrome unit and e2e tests
 
 **iOS:** run `make lists && brew install xcodegen && make ios`, open `ios/NullRoute.xcodeproj`, set your team and run. Then enable the four NullRoute blockers in Settings › Apps › Safari › Extensions.
 
+**Desktop browser (early preview):** `cd browser && npm ci && npm start`. NullRoute Browser is an Electron (Chromium) shell with tabs, an address bar that searches DuckDuckGo, back/forward/reload, and searchable history kept in the local profile. The blocking engine is not wired in yet; see `browser/README.md` and `AUTOPILOT.md` for the roadmap. Tests: `cd browser && xvfb-run -a npm test` on Linux (`npm test` elsewhere).
+
 ## Repository layout
 
 ```text
@@ -476,6 +478,7 @@ nullroute/
 │   ├── core/                  pure-Kotlin packets, DNS, matcher, DGA, reputation, SNI, TCP relay
 │   └── app/                   VpnService, Compose UI, list updates
 ├── ios/                       XcodeGen project, SwiftUI app, 4 content blockers
+├── browser/                   Electron desktop browser (tabs, address bar, history; blocking engine next)
 ├── .github/workflows/         ci · lists (daily) · release
 └── docs/                      architecture.svg, screenshots, classifier results
 ```

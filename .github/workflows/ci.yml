@@ -73,6 +73,24 @@ jobs:
           name: extension-screenshots
           path: extension/tests/screenshots
 
+  browser:
+    name: NullRoute Browser (Electron shell)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: browser
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: browser/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Unit + end-to-end tests (Electron under Xvfb)
+        run: xvfb-run -a npm test
+
   android:
     name: Android app
     needs: lists

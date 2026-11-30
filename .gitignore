@@ -35,3 +35,7 @@ DerivedData/
 # Local build outputs
 release/
 android/build.log
+
+# NullRoute Browser (Electron)
+browser/node_modules/
+browser/out/
