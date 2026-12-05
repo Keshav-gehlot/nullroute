@@ -1,0 +1,418 @@
+{
+ "generatedAt": "2026-12-05T12:06:02+00:00",
+ "rulesets": {
+  "ads": {
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easylist.txt",
+     "version": "202612051157",
+     "license": "GPL-3.0 / CC BY-SA 3.0",
+     "format": "abp"
+    }
+   ],
+   "parse": {
+    "lines": 80984,
+    "network": 52464,
+    "cosmetic": 24101,
+    "scriptlets": 0,
+    "hosts": 0,
+    "skipped": {
+     "network:option:popup": 2762,
+     "network:block-document": 556,
+     "cosmetic:wildcard-domain": 311,
+     "comment": 278,
+     "cosmetic:unsupported-selector": 183,
+     "network:regex": 23,
+     "network:option:rewrite": 7,
+     "network:option:csp": 4,
+     "cosmetic:extended": 4,
+     "network:wildcard-domain": 2
+    }
+   },
+   "chrome": {
+    "url_filter": 3714,
+    "folded": 48583,
+    "cosmetic_only": 167,
+    "rules": 3911
+   },
+   "safari": {
+    "rules": 100855,
+    "skipped": 10,
+    "over_limit": false
+   }
+  },
+  "ublock": {
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+     "version": "%timestamp%",
+     "license": "GPL-3.0",
+     "format": "abp"
+    },
+    {
+     "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+     "version": "%timestamp%",
+     "license": "GPL-3.0",
+     "format": "abp"
+    },
+    {
+     "url": "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+     "version": "%timestamp%",
+     "license": "GPL-3.0",
+     "format": "abp"
+    },
+    {
+     "url": "data/nullroute-unbreak.txt",
+     "version": null,
+     "license": "GPL-3.0",
+     "format": "abp"
+    }
+   ],
+   "parse": {
+    "lines": 17193,
+    "network": 2236,
+    "cosmetic": 1483,
+    "scriptlets": 1751,
+    "hosts": 0,
+    "skipped": {
+     "comment": 8360,
+     "scriptlet:wildcard-domain": 633,
+     "scriptlet:unsupported": 465,
+     "network:option:redirect": 414,
+     "network:option:ghide": 409,
+     "cosmetic:unsupported-selector": 339,
+     "cosmetic:wildcard-domain": 332,
+     "network:option:badfilter": 207,
+     "network:option:redirect-rule": 178,
+     "network:wildcard-domain": 94,
+     "cosmetic:html-filter": 54,
+     "network:option:popup": 44,
+     "network:regex": 44,
+     "network:option:unknown": 41,
+     "network:option:replace": 34,
+     "network:option:csp": 23,
+     "network:option:doc": 15,
+     "network:option:from": 9,
+     "network:option:all": 8,
+     "network:removeparam-complex": 4,
+     "network:option:method": 2,
+     "network:option:rewrite": 2,
+     "network:option:to": 2,
+     "network:option:strict1p": 2,
+     "network:option:shide": 1,
+     "network:non-ascii": 1,
+     "network:option:inline-script": 1,
+     "network:option:permissions": 1,
+     "network:option:strict3p": 1
+    }
+   },
+   "chrome": {
+    "url_filter": 1771,
+    "folded": 455,
+    "removeparam": 10,
+    "rules": 2011
+   }
+  },
+  "privacy": {
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/easylist/easylist/gh-pages/easyprivacy.txt",
+     "version": "202612051206",
+     "license": "GPL-3.0 / CC BY-SA 3.0",
+     "format": "abp"
+    }
+   ],
+   "parse": {
+    "lines": 57750,
+    "network": 56877,
+    "cosmetic": 2,
+    "scriptlets": 19,
+    "hosts": 0,
+    "skipped": {
+     "comment": 779,
+     "network:option:redirect": 29,
+     "scriptlet:unsupported": 16,
+     "network:regex": 7,
+     "network:wildcard-domain": 4,
+     "scriptlet:wildcard-domain": 4,
+     "cosmetic:unsupported-selector": 4,
+     "network:option:csp": 2,
+     "network:option:document": 1,
+     "network:unscoped-empty": 1,
+     "network:option:rewrite": 1,
+     "network:option:method": 1,
+     "cosmetic:html-filter": 1,
+     "network:option:redirect-rule": 1,
+     "network:option:badfilter": 1
+    }
+   },
+   "chrome": {
+    "url_filter": 9166,
+    "folded": 47711,
+    "rules": 9397
+   },
+   "safari": {
+    "rules": 104372,
+    "skipped": 1,
+    "over_limit": false
+   }
+  },
+  "cname": {
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_disguised_trackers_justdomains.txt",
+     "version": null,
+     "license": "MIT",
+     "format": "hosts"
+    }
+   ],
+   "parse": {
+    "lines": 293941,
+    "network": 0,
+    "cosmetic": 0,
+    "scriptlets": 0,
+    "hosts": 293911,
+    "skipped": {
+     "hosts:other": 30
+    }
+   },
+   "chrome": {
+    "hosts": 293911,
+    "rules": 132
+   }
+  },
+  "hosts": {
+   "sources": [
+    {
+     "url": "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
+     "version": "03 December 2026 02:07:27 (UTC)",
+     "license": "MIT",
+     "format": "hosts"
+    }
+   ],
+   "parse": {
+    "lines": 87438,
+    "network": 0,
+    "cosmetic": 0,
+    "scriptlets": 0,
+    "hosts": 80607,
+    "skipped": {
+     "hosts:other": 6823,
+     "hosts:invalid": 8
+    }
+   },
+   "chrome": {
+    "hosts": 80607,
+    "rules": 44
+   },
+   "safari": {
+    "rules": 43025,
+    "skipped": 0,
+    "over_limit": false
+   }
+  },
+  "params": {
+   "chrome": {
+    "rules": 6,
+    "global_params": 33,
+    "scoped_patterns": 1,
+    "exceptions": 2,
+    "skipped": 7
+   }
+  }
+ },
+ "files": {
+  "chrome/cosmetic.json": "df743e8798ff2028c3b8cc3b946bf99479e4cf1acd2791a52267a8cd39a64204",
+  "web/generic.css": "b8ecde41ff982b7bb6e64903c4e2dc347748f2dbee5377faf960563fdae5dae4",
+  "web/generic-excluded.txt": "5810ba539f0613253917194ef98d8ec80ee2451ef134ed2f1ee8713eb6528846",
+  "chrome/rules_ads.json": "fad067b867635b6f8989b3f438fdba87b6409480b4f0bbfd65175daaea3a2453",
+  "chrome/rules_ublock.json": "d3a3a06b747caa7eda4f375b4f5ba4806db5cdee5f806d56a64b5c83c8abcdd5",
+  "chrome/rules_privacy.json": "77a231b482668ce93930a427f22e5e87325553abde0098a86ee6342f0784bbe9",
+  "chrome/rules_cname.json": "2dc68f3e3bd43b0305512eabcf82e1c87eade096918b9c5732906e3f28f09472",
+  "chrome/rules_hosts.json": "027e30bf03a3c82a157eb19347cff3c22d10d544574b355451aae168f80647b7",
+  "chrome/rules_params.json": "d782693ae38247044f027039f02050e78ba907fbf28f7948fa41d6069343a634",
+  "chrome/rulesets.json": "5891d872ddb152f05eff312ba3db9ed5a27830d9bd44674037d3b67d761a32e1",
+  "chrome/scriptlets.json": "175334719d5336ab05f1bd24fb0d7985e38f6a8da6fc0ae17d1ae1a371244be1",
+  "safari/ads.json": "e8d52fe6163f24169af968d7a62ff0a35bae6202a3693b99372001e4fd09651b",
+  "safari/privacy.json": "48dd7d8f9eed90d86a14b48d92654b32720a07fa6c8f8d83170029f3692179f3",
+  "safari/hosts.json": "aa414e7cef82c20ec35de35ac82e2d7b08e32bcf180a048a2cf47ed6fa128aaf",
+  "safari/cosmetic.json": "5475a74938b60a4327bbb36c519f1f3b0347622666eaee064ce2f80126301374",
+  "dns/blocklist.txt": "932bb4bd1d551320a650f41c21fa901713fefc676b3b586f462cde81fd0cc69a",
+  "dns/allowlist.txt": "624225bcaa3d5c0fee1f12e840167d4acea3588c0537af3f2087c89fa4fbb4a3",
+  "dns/cname_targets.txt": "8be112ceb7003da110b82a1e905af59ee32506eb7e9e7db3827f79d06a0d905a",
+  "dns/compat.txt": "2fcc3dacd4257828d9c755edafeffcfd64abcbb4d412ffd9676f1053c5535f33",
+  "dns/dga_model.txt": "9ac00120e6deae78b61d3a34a4738adaa9da6c682e17d49191ac280811730fc9",
+  "rep/prefixes.rice": "86db75066ea4a40c946b6ef5053dcad460fd3ee50f76e1da6af325b015bac6ac"
+ },
+ "selectorValidation": {
+  "checked": 24545,
+  "invalid": [
+   "article:has(header:has(.ct-sponsored))",
+   "div > [style]:has([style]:has([href*=\"&utm\"]))",
+   "div:has(> div:has(> .adsbygoogle))",
+   "div[data-test-id=\"MainDiscoveryContent\"] li:has(> div.cb-elevated:has(button[data-test-id=\"AdvertisingLabel\"]))",
+   "p + div:has(.responsive-post:has([href^=\"https://www.semrush.com\"]))"
+  ]
+ },
+ "cosmetic": {
+  "generic": 13676,
+  "generic_except": 14,
+  "specific_domains": 8275,
+  "specific_selectors": 17548,
+  "exception_domains": 667,
+  "dropped_invalid_selectors": 5
+ },
+ "chromeTotalRules": 15501,
+ "scriptlets": {
+  "domains": 2183,
+  "rules": 2970,
+  "by_scriptlet": {
+   "abort-current-script": 640,
+   "no-window-open-if": 106,
+   "set-constant": 905,
+   "abort-on-property-read": 660,
+   "no-setTimeout-if": 220,
+   "no-setInterval-if": 25,
+   "abort-on-property-write": 196,
+   "addEventListener-defuser": 183,
+   "json-prune": 35
+  }
+ },
+ "safariCosmetic": {
+  "rules": 7891,
+  "over_limit": false
+ },
+ "dns": {
+  "from_filters": 90391,
+  "candidates": 168548,
+  "after_minimize": 130095,
+  "allowlisted_removed": 1,
+  "domains": 130094,
+  "allow": 7,
+  "cname_targets": 99,
+  "compat": 7,
+  "dga": {
+   "flagThreshold": -3.688,
+   "blockThreshold": -4.026
+  }
+ },
+ "reputation": {
+  "sources": [
+   {
+    "url": "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/tif-onlydomains.txt",
+    "version": "05 Dec 2026 07:58 UTC",
+    "license": "GPL-3.0"
+   },
+   {
+    "url": "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+    "version": null,
+    "license": "MIT"
+   }
+  ],
+  "input": 1254442,
+  "invalid": 615,
+  "droppedProtected": [
+   "000webhost.com",
+   "30-day-change.com",
+   "9minecraft.net",
+   "adplxmd.com",
+   "adult-empire.com",
+   "allin1convert.com",
+   "altadefinizione01.click",
+   "americasfreedomfighters.com",
+   "angelfire.com",
+   "apkpure.com",
+   "appscase.com",
+   "arenabg.com",
+   "baixaki.com.br",
+   "bit.ly",
+   "bootcss.com",
+   "buzzonclick.com",
+   "ccm.net",
+   "cityadspix.com",
+   "cpmfx.com",
+   "delta-search.com",
+   "djmaza.info",
+   "easybitcoinfaucet.com",
+   "espeedcheck.com",
+   "frtye.com",
+   "getintopc.com",
+   "getpocket.com",
+   "gravatar.com",
+   "hashflare.io",
+   "inspsearch.com",
+   "internetspeedtracker.com",
+   "junbi-tracker.com",
+   "leadzu.com",
+   "lilplay.com",
+   "loading-delivery2.com",
+   "lordpopup.com",
+   "maxonclick.com",
+   "me2.do",
+   "medianewtab.com",
+   "mercadolibre.cl",
+   "mercadolibre.com.ar",
+   "mercadolibre.com.uy",
+   "mixplugin.com",
+   "mp3teca.com",
+   "mpc.am",
+   "mylot.com",
+   "name.com",
+   "nameguess.com",
+   "nullrefer.com",
+   "omiga-plus.com",
+   "onclickpredictiv.com",
+   "onclicktop.com",
+   "onlinedown.net",
+   "palikan.com",
+   "parallaxsearch.com",
+   "pastebin.com",
+   "payza.com",
+   "playmonopoly.us",
+   "qtrax.com",
+   "redirectvoluum.com",
+   "reimageplus.com",
+   "rev2pub.com",
+   "safefinder.com",
+   "searchalgo.com",
+   "searchincognito.com",
+   "sidecubes.com",
+   "smrtgs.com",
+   "strtpoint.com",
+   "terraclicks.com",
+   "thewhizproducts.com",
+   "totaladperformance.com",
+   "toukoucity.to",
+   "uninstallmaster.com",
+   "v9.com",
+   "venturead.com",
+   "vi-view.com",
+   "vid.ag",
+   "vidzi.tv",
+   "voluumtrk.com",
+   "webssearches.com",
+   "xb11766.com",
+   "yesimright.com",
+   "yessearches.com",
+   "yoursearch.me",
+   "zalukaj.com",
+   "zamunda.net",
+   "zeroredirect2.com",
+   "zippyshare.com"
+  ],
+  "coveredByParent": 42222,
+  "entries": 1211518,
+  "domains": 1211518,
+  "hashes": 1211518,
+  "prefixes": 1211340,
+  "riceK": 11,
+  "prefixBytes": 2010695,
+  "bitsPerPrefix": 13.28,
+  "shardEntries": {
+   "min": 239,
+   "max": 385,
+   "mean": 295.8
+  },
+  "localFalseHitRate": 0.00028203707188367844
+ }
+}
