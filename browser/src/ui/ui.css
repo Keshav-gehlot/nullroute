@@ -23,6 +23,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #strip > .icon { margin-bottom: 2px; }
 
 #toolbar { height: 42px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--bar); border-bottom: 1px solid var(--border); }
+#blocked { min-width: 30px; height: 22px; padding: 0 7px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted, #8a8f98); border: 1px solid var(--border); }
+#blocked.some { color: #fff; background: #c2410c; border-color: #c2410c; }
 #address { flex: 1; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; }
 #history-btn[aria-pressed="true"] { background: var(--tab-active); color: var(--accent); }
 

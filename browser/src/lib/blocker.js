@@ -1,0 +1,117 @@
+'use strict';
+// Network blocking engine: evaluates the compiler's Chrome declarativeNetRequest
+// rulesets (dist/chrome/rules_<id>.json) against Electron webRequest details.
+//
+// Supported: block / allow / allowAllRequests actions, priorities, urlFilter
+// (||, |, ^, *), regexFilter, requestDomains, excludedRequestDomains,
+// initiatorDomains, excludedInitiatorDomains, domainType, resourceTypes,
+// excludedResourceTypes, isUrlFilterCaseSensitive. Other action types
+// (redirect, upgradeScheme, modifyHeaders) are ignored: the compiler's
+// chrome target does not emit them.
+const fs = require('fs');
+const path = require('path');
+
+// Copied from extension/src/lib/xsite.js (ES module, not importable from CommonJS).
+const MULTI_PART_SUFFIXES = new Set([
+  'co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.in', 'net.in', 'org.in', 'ac.in',
+  'gov.in', 'com.br', 'co.jp', 'ne.jp', 'co.kr', 'com.cn', 'com.tw', 'com.mx', 'com.ar', 'com.tr', 'co.za',
+  'com.sg', 'com.my', 'co.id', 'com.vn', 'com.ph', 'com.pk', 'co.nz', 'com.hk', 'co.il', 'co.th',
+  'github.io', 'herokuapp.com', 'vercel.app', 'netlify.app', 'pages.dev', 'blogspot.com', 'appspot.com',
+]);
+// ponytail: short suffix list, not the full Public Suffix List; swap in a PSL if third-party checks misfire.
+function siteOf(host) {
+  const parts = String(host || '').toLowerCase().replace(/\.$/, '').split('.');
+  if (parts.length < 2) return host || null;
+  const n = parts.length >= 3 && MULTI_PART_SUFFIXES.has(parts.slice(-2).join('.')) ? 3 : 2;
+  return parts.slice(-n).join('.');
+}
+
+// Electron webRequest resourceType -> DNR resource type.
+const TYPE = {
+  mainFrame: 'main_frame', subFrame: 'sub_frame', stylesheet: 'stylesheet', script: 'script', image: 'image',
+  font: 'font', object: 'object', xhr: 'xmlhttprequest', ping: 'ping', cspReport: 'csp_report', media: 'media',
+  webSocket: 'websocket', other: 'other',
+};
+const ACTION_RANK = { allow: 3, allowAllRequests: 2, block: 1 }; // Chrome's order at equal priority
+
+function hostOf(url) {
+  try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
+}
+
+function domainIn(host, list) {
+  if (!host || !list) return false;
+  return list.some((d) => host === d || host.endsWith(`.${d}`));
+}
+
+// DNR urlFilter -> RegExp. "^" is a separator: anything but a letter, digit or _-.% (or the end).
+function urlFilterRegex(filter, caseSensitive) {
+  let f = filter;
+  let prefix = '';
+  let suffix = '';
+  if (f.startsWith('||')) { prefix = '^[a-z][a-z0-9+.-]*:\\/\\/(?:[^/?#]*\\.)?'; f = f.slice(2); }
+  else if (f.startsWith('|')) { prefix = '^'; f = f.slice(1); }
+  if (f.endsWith('|')) { suffix = '$'; f = f.slice(0, -1); }
+  const body = f.split('').map((c) => {
+    if (c === '*') return '.*';
+    if (c === '^') return '(?:[^a-zA-Z0-9_\\-.%]|$)';
+    return c.replace(/[.+?${}()|[\]\\/]/g, '\\$&');
+  }).join('');
+  return new RegExp(prefix + body + suffix, caseSensitive ? '' : 'i');
+}
+
+class Blocker {
+  constructor(rules = []) {
+    this.rules = rules.filter((r) => ACTION_RANK[r.action?.type]).map((r) => {
+      const c = r.condition || {};
+      const cs = c.isUrlFilterCaseSensitive === true;
+      return {
+        id: r.id, priority: r.priority || 1, action: r.action.type, c,
+        re: c.regexFilter ? new RegExp(c.regexFilter, cs ? '' : 'i') : c.urlFilter ? urlFilterRegex(c.urlFilter, cs) : null,
+      };
+    });
+  }
+
+  /** Loads every rules_*.json in dir (missing dir = no rules). */
+  static fromDir(dir) {
+    let files = [];
+    try { files = fs.readdirSync(dir).filter((f) => /^rules_.+\.json$/.test(f)).sort(); } catch { return new Blocker(); }
+    const rules = files.flatMap((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    const b = new Blocker(rules);
+    b.files = files;
+    return b;
+  }
+
+  matches(rule, req) {
+    const { c } = rule;
+    if (c.resourceTypes) { if (!c.resourceTypes.includes(req.type)) return false; }
+    else if (c.excludedResourceTypes) { if (c.excludedResourceTypes.includes(req.type)) return false; }
+    else if (req.type === 'main_frame' && rule.action !== 'allowAllRequests') return false; // Chrome's default excludes main_frame
+    if (c.requestDomains && !domainIn(req.host, c.requestDomains)) return false;
+    if (c.excludedRequestDomains && domainIn(req.host, c.excludedRequestDomains)) return false;
+    if (c.initiatorDomains && !domainIn(req.initiator, c.initiatorDomains)) return false;
+    if (c.excludedInitiatorDomains && domainIn(req.initiator, c.excludedInitiatorDomains)) return false;
+    if (c.domainType) {
+      const third = !!req.initiator && siteOf(req.initiator) !== siteOf(req.host);
+      if ((c.domainType === 'thirdParty') !== third) return false;
+    }
+    if (rule.re && !rule.re.test(req.url)) return false;
+    return true;
+  }
+
+  /**
+   * Decides one request. `initiatorUrl` is the top document's URL (empty for a
+   * main-frame load). Returns { block, rule: id|null, action: type|null }.
+   */
+  decide({ url, resourceType, initiatorUrl = '' }) {
+    if (!/^(https?|wss?):/i.test(url)) return { block: false, rule: null, action: null };
+    const req = { url, type: TYPE[resourceType] || resourceType || 'other', host: hostOf(url), initiator: hostOf(initiatorUrl) };
+    let best = null;
+    for (const r of this.rules) {
+      if (best && (r.priority < best.priority || (r.priority === best.priority && ACTION_RANK[r.action] <= ACTION_RANK[best.action]))) continue;
+      if (this.matches(r, req)) best = r;
+    }
+    return { block: best?.action === 'block', rule: best ? best.id : null, action: best ? best.action : null };
+  }
+}
+
+module.exports = { Blocker, urlFilterRegex, siteOf };

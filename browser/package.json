@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
-    "test:unit": "node --test tests/omnibox.test.js tests/history.test.js"
+    "test:unit": "node --test tests/omnibox.test.js tests/history.test.js tests/blocker.test.js"
   },
   "devDependencies": {
     "electron": "33.2.1",

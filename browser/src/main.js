@@ -1,9 +1,13 @@
 'use strict';
 // NullRoute Browser — Electron main process: window, tabs, navigation, history.
 const path = require('path');
-const { app, BrowserWindow, WebContentsView, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const { toUrl, isNavigable } = require('./lib/omnibox');
 const { History } = require('./lib/history');
+const { Blocker } = require('./lib/blocker');
+
+// Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
+const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
 
 // Tests point the profile at a temp directory so runs never share state.
 if (process.env.NULLROUTE_PROFILE) app.setPath('userData', process.env.NULLROUTE_PROFILE);
@@ -18,6 +22,8 @@ let order = [];
 let activeId = null;
 let nextId = 1;
 let panelOpen = false;
+let blocker;
+const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
 
 function tabState() {
   return order.map((id) => {
@@ -30,6 +36,7 @@ function tabState() {
       canBack: wc.navigationHistory.canGoBack(),
       canForward: wc.navigationHistory.canGoForward(),
       active: id === activeId,
+      blocked: byWc.get(wc.id)?.blocked || 0,
     };
   });
 }
@@ -54,6 +61,7 @@ function createTab(url = HOME, activate = true) {
   const id = nextId++;
   const wc = view.webContents;
   tabs.set(id, view);
+  byWc.set(wc.id, { id, blocked: 0, top: '', allowAll: false });
   order.push(id);
   win.contentView.addChildView(view);
 
@@ -83,6 +91,7 @@ function closeTab(id) {
   if (!view) return;
   const idx = order.indexOf(id);
   win.contentView.removeChildView(view);
+  byWc.delete(view.webContents.id);
   view.webContents.close();
   tabs.delete(id);
   order.splice(idx, 1);
@@ -145,9 +154,34 @@ handle('nav:reload', () => active()?.reload());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
+handle('blocker:info', () => ({ files: blocker?.files || [], rules: blocker?.rules.length || 0 }));
 handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 
+// Blocks matching requests from tab pages and counts them per tab. The counter
+// resets when the tab starts loading a new top-level page.
+function startBlocking() {
+  blocker = Blocker.fromDir(RULES_DIR);
+  if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${RULES_DIR}; run \`make lists\`. Blocking is off.`);
+  session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
+    const t = byWc.get(details.webContentsId);
+    if (!t) return cb({}); // the browser's own UI, or a closed tab
+    if (details.resourceType === 'mainFrame') {
+      const d = blocker.decide({ url: details.url, resourceType: 'mainFrame' });
+      t.blocked = d.block ? 1 : 0;
+      t.top = details.url;
+      t.allowAll = d.action === 'allowAllRequests';
+      pushState();
+      return cb({ cancel: d.block });
+    }
+    if (t.allowAll) return cb({});
+    const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top });
+    if (d.block) { t.blocked++; pushState(); }
+    cb({ cancel: d.block });
+  });
+}
+
 app.whenReady().then(() => {
+  startBlocking();
   history = new History(path.join(app.getPath('userData'), 'history.json'));
   win = new BrowserWindow({
     width: 1280,

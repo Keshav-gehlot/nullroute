@@ -11,6 +11,7 @@ const { _electron: electron } = require('playwright');
 
 const page = (title, body = '') => `<!doctype html><title>${title}</title><body>${body}</body>`;
 let server, base, app, ui, profile;
+const hits = [];
 
 const tabs = () => ui.evaluate(() => window.nr.getTabs());
 const activeTab = async () => (await tabs()).find((t) => t.active);
@@ -26,7 +27,10 @@ const waitUrl = (suffix) => waitFor(async () => (await activeTab())?.url.endsWit
 
 test.before(async () => {
   server = http.createServer((req, res) => {
+    hits.push(req.url);
+    if (req.url === '/ad.js' || req.url === '/ok.js') { res.setHeader('content-type', 'text/javascript'); return res.end(`window.${req.url.slice(1, 3)} = 1;`); }
     res.setHeader('content-type', 'text/html');
+    if (req.url === '/ads') return res.end(page('Ads', '<script src="/ad.js"></script><script src="/ok.js"></script>'));
     if (req.url === '/a') return res.end(page('Page A', '<a id="b" href="/b">b</a>'));
     if (req.url === '/b') return res.end(page('Page B'));
     if (req.url === '/popup') return res.end(page('Opener', '<a id="p" href="/a" target="_blank">p</a><a id="f" href="file:///etc/hostname">f</a>'));
@@ -36,9 +40,14 @@ test.before(async () => {
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
   profile = fs.mkdtempSync(path.join(os.tmpdir(), 'nr-profile-'));
+  // A compiled-ruleset stand-in: blocks /ad.js scripts only.
+  const rules = fs.mkdtempSync(path.join(os.tmpdir(), 'nr-rules-'));
+  fs.writeFileSync(path.join(rules, 'rules_test.json'), JSON.stringify([
+    { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/ad.js', resourceTypes: ['script'] } },
+  ]));
   app = await electron.launch({
     args: [path.join(__dirname, '..'), '--no-sandbox'],
-    env: { ...process.env, NULLROUTE_PROFILE: profile },
+    env: { ...process.env, NULLROUTE_PROFILE: profile, NULLROUTE_RULES: rules },
   });
   ui = await app.firstWindow();
   await waitFor(async () => (await tabs()).length === 1, 'first tab');
@@ -130,4 +139,20 @@ test('history records visits, searches, reopens and clears', async () => {
 test('closing the last tab leaves a fresh blank tab', async () => {
   for (const t of await tabs()) await ui.evaluate((id) => window.nr.closeTab(id), t.id);
   await waitFor(async () => { const t = await tabs(); return t.length === 1 && t[0].url === 'about:blank'; }, 'blank tab');
+});
+
+test('blocks a matching request, counts it per tab and resets on the next page', async () => {
+  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_test.json'], rules: 1 });
+  hits.length = 0;
+  await ui.evaluate((u) => window.nr.go(u), `${base}/ads`);
+  await waitUrl('/ads');
+  await waitFor(async () => (await activeTab()).blocked === 1 && hits.includes('/ok.js'), 'blocked count');
+  assert.ok(!hits.includes('/ad.js'), 'blocked script reached the server');
+  assert.equal(await ui.textContent('#blocked'), '1');
+  assert.equal(await ui.getAttribute('#blocked', 'aria-label'), '1 request blocked');
+
+  await ui.evaluate((u) => window.nr.go(u), `${base}/b`);
+  await waitUrl('/b');
+  await waitFor(async () => (await activeTab()).blocked === 0, 'counter reset');
+  assert.equal(await ui.textContent('#blocked'), '0');
 });

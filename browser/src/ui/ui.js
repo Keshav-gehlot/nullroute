@@ -34,6 +34,10 @@ function render(state) {
   $('forward').disabled = !cur.canForward;
   $('reload').textContent = cur.loading ? '×' : '↻';
   $('reload').title = cur.loading ? 'Stop' : 'Reload (Ctrl+R)';
+  const blocked = $('blocked');
+  blocked.textContent = String(cur.blocked);
+  blocked.setAttribute('aria-label', `${cur.blocked} request${cur.blocked === 1 ? '' : 's'} blocked`);
+  blocked.classList.toggle('some', cur.blocked > 0);
   if (!editing) address.value = cur.url === 'about:blank' ? '' : cur.url;
   document.title = `${cur.title} — NullRoute Browser`;
 }
