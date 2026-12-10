@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="widget_radius">24dp</dimen>
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_on_surface">#1B2333</color>
+    <color name="widget_on_surface_variant">#5D677A</color>
+    <color name="widget_accent">#2F5BEA</color>
+    <color name="widget_on_accent">#FFFFFF</color>
+    <color name="widget_signal">#B7790A</color>
+</resources>

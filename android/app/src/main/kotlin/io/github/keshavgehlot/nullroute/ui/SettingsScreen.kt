@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -208,6 +210,7 @@ private fun MainSettings(app: NullRouteApp, modifier: Modifier, open: (Page) -> 
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 20.dp),
         )
+        Spacer(Modifier.height(LocalNavClearance.current))
     }
 }
 
@@ -265,7 +268,7 @@ private fun AppPicker(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
         )
         if (apps == null) Text("Loading apps…", modifier = Modifier.padding(20.dp))
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = LocalNavClearance.current)) {
             items(shown, key = { it.packageName }) { a ->
                 val on = a.packageName in chosen
                 Row(
@@ -330,7 +333,7 @@ private fun MyRules(app: NullRouteApp, modifier: Modifier, onBack: () -> Unit) {
             "No rules yet. You can also add them by tapping a lookup on the Activity tab.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp),
         )
-        LazyColumn {
+        LazyColumn(contentPadding = PaddingValues(bottom = LocalNavClearance.current)) {
             items(rules.sortedBy { it.first }, key = { it.first }) { (domain, rule) ->
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {

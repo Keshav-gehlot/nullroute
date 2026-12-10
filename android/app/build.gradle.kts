@@ -41,8 +41,8 @@ android {
         applicationId = "io.github.keshavgehlot.nullroute"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         // The `lists` branch CI publishes compiled lists to (see .github/workflows/lists.yml).
         buildConfigField(
             "String", "LISTS_BRANCH_URL",
@@ -98,5 +98,6 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
+    implementation(libs.haze)
     debugImplementation(libs.compose.ui.tooling)
 }

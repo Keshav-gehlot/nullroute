@@ -9,7 +9,13 @@ import io.github.keshavgehlot.nullroute.data.BlocklistRepository
 import io.github.keshavgehlot.nullroute.data.ListUpdateWorker
 import io.github.keshavgehlot.nullroute.data.Settings
 import io.github.keshavgehlot.nullroute.core.QueryLog
+import io.github.keshavgehlot.nullroute.widget.StatusWidget
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 sealed interface VpnState {
     data object Stopped : VpnState
@@ -41,6 +47,13 @@ class NullRouteApp : Application() {
             }
         )
         ListUpdateWorker.schedule(this, settings.current.autoUpdate)
+        // Keep the home-screen widget in step with the tunnel; collectLatest + delay debounces log ticks.
+        MainScope().launch {
+            combine(vpnState, logVersion) { s, _ -> s }.collectLatest {
+                delay(1500)
+                StatusWidget.refresh(this@NullRouteApp)
+            }
+        }
     }
 
     companion object {

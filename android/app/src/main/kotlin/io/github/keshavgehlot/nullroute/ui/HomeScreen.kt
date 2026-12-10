@@ -3,6 +3,9 @@ package io.github.keshavgehlot.nullroute.ui
 import android.content.Intent
 import android.provider.Settings as AndroidSettings
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,10 +22,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,11 +82,17 @@ fun HomeScreen(app: NullRouteApp, modifier: Modifier, onStart: () -> Unit, onSto
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("NullRoute", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text("NullRoute", style = MaterialTheme.typography.headlineMedium)
 
         // ---- the switch -------------------------------------------------------
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-            Column(Modifier.padding(20.dp)) {
+        // The card itself carries the state: route-blue container when filtering, neutral when off.
+        val heroBg by animateColorAsState(
+            if (running) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+            spring(stiffness = Spring.StiffnessLow), label = "hero",
+        )
+        val heroFg = if (running) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+        Surface(color = heroBg, contentColor = heroFg, shape = MaterialTheme.shapes.extraLarge) {
+            Column(Modifier.padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
                     Spacer(Modifier.width(10.dp))
@@ -98,18 +109,25 @@ fun HomeScreen(app: NullRouteApp, modifier: Modifier, onStart: () -> Unit, onSto
                 (state as? VpnState.Failed)?.let {
                     Text(it.message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(top = 6.dp))
                 }
-                Spacer(Modifier.height(20.dp))
+                Spacer(Modifier.height(28.dp))
                 Text(
                     nf.format(blockedToday),
-                    fontSize = 56.sp, fontWeight = FontWeight.Bold, lineHeight = 56.sp,
-                    color = if (running) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.displayMedium.copy(fontSize = 64.sp, lineHeight = 64.sp, fontFeatureSettings = "tnum"),
+                    color = if (running) heroFg else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Text("blocked today", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(20.dp))
+                Text("blocked today", style = MaterialTheme.typography.bodyLarge, color = heroFg.copy(alpha = 0.72f))
+                Spacer(Modifier.height(28.dp))
                 if (running || busy) {
-                    OutlinedButton(onClick = onStop, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Turn off") }
+                    OutlinedButton(
+                        onClick = onStop, enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        border = BorderStroke(1.dp, heroFg.copy(alpha = 0.35f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = heroFg),
+                    ) { Text("Turn off", style = MaterialTheme.typography.labelLarge) }
                 } else {
-                    Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Turn on") }
+                    Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                        Text("Turn on", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }
@@ -178,14 +196,15 @@ fun HomeScreen(app: NullRouteApp, modifier: Modifier, onStart: () -> Unit, onSto
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Start,
         )
+        Spacer(Modifier.height(LocalNavClearance.current - 16.dp))
     }
 }
 
 @Composable
 private fun Stat(label: String, value: String, modifier: Modifier) {
-    Card(modifier, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.padding(16.dp)) {
-            Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+    Card(modifier, shape = MaterialTheme.shapes.large, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+        Column(Modifier.padding(18.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineSmall.copy(fontFeatureSettings = "tnum"), fontWeight = FontWeight.Bold)
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

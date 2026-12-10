@@ -11,4 +11,10 @@
     <string name="action_turn_off">Turn off</string>
     <string name="tile_on">On</string>
     <string name="tile_off">Off</string>
+    <string name="widget_description">Ads and trackers blocked today, with an on/off switch</string>
+    <string name="widget_caption">blocked today</string>
+    <string name="widget_on">Blocking</string>
+    <string name="widget_off">Protection off</string>
+    <string name="widget_starting">Starting…</string>
+    <string name="widget_turn_on">Turn on</string>
 </resources>

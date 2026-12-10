@@ -1,11 +1,17 @@
 package io.github.keshavgehlot.nullroute.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // Same tokens as the browser extension so the products read as one family.
 private val Route = Color(0xFF2F5BEA)
@@ -58,7 +64,31 @@ private val Dark = darkColorScheme(
     error = BlockedColorDark,
 )
 
+// Material 3 Expressive leans on bigger, softer containers; the hero card uses extraLarge.
+private val ExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp),
+)
+
+private val Base = Typography()
+
+// Weight and size carry hierarchy, not colour: heavy headlines, quiet body.
+private val ExpressiveType = Base.copy(
+    displayMedium = Base.displayMedium.copy(fontWeight = FontWeight.Black, letterSpacing = (-1.5).sp),
+    headlineMedium = Base.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
+    titleMedium = Base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+    labelLarge = Base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+)
+
 @Composable
 fun NullRouteTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        shapes = ExpressiveShapes,
+        typography = ExpressiveType,
+        content = content,
+    )
 }

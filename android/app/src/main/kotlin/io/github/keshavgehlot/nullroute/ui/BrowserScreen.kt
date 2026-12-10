@@ -87,7 +87,7 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
     DisposableEffect(Unit) { onDispose { engine.webView.onPause() } }
     BackHandler(enabled = canGoBack || engine.inFullscreen) { engine.back() }
 
-    Column(modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize().padding(bottom = LocalNavClearance.current - 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { engine.back() }, enabled = canGoBack) {
                 Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
