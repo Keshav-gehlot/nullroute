@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -35,12 +34,14 @@ val signing = Properties().apply {
 
 android {
     namespace = "io.github.keshavgehlot.nullroute"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "io.github.keshavgehlot.nullroute"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 2
         versionName = "1.1.0"
         // The `lists` branch CI publishes compiled lists to (see .github/workflows/lists.yml).
@@ -68,19 +69,21 @@ android {
         }
     }
 
-    sourceSets["main"].assets.srcDir(generatedAssets)
+    // AGP 9 rejects Providers here; the directory is fixed and preBuild runs syncLists first.
+    sourceSets["main"].assets.srcDir(generatedAssets.get().asFile)
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     buildFeatures {
         compose = true
         buildConfig = true
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 tasks.named("preBuild") { dependsOn(syncLists) }
 
@@ -99,5 +102,6 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.compose.icons)
     implementation(libs.haze)
+    implementation(libs.haze.glass)
     debugImplementation(libs.compose.ui.tooling)
 }

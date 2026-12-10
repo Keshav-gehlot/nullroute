@@ -63,7 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.haze
+import dev.chrisbanes.haze.hazeSource
 import androidx.core.content.ContextCompat
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.VpnState
@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
                             },
                             label = "tab",
                         ) { t ->
-                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).haze(haze)) {
+                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).hazeSource(haze)) {
                                 val inner = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
                                 when (t) {
                                     0 -> HomeScreen(app, inner, onStart = ::requestStart, onStop = ::stopVpn)
