@@ -5,9 +5,14 @@ const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require
 const { toUrl, isNavigable } = require('./lib/omnibox');
 const { History } = require('./lib/history');
 const { Blocker } = require('./lib/blocker');
+const { Uncloaker, loadTargets } = require('./lib/cname');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
 const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
+// CNAME-uncloaking targets, written by `make lists` next to the DNS lists.
+const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(RULES_DIR, '..', 'dns', 'cname_targets.txt');
+// Testing only: a JSON file { host: cnameTarget } used instead of DNS.
+const CNAME_FIXTURE = process.env.NULLROUTE_CNAME_FIXTURE;
 
 // Tests point the profile at a temp directory so runs never share state.
 if (process.env.NULLROUTE_PROFILE) app.setPath('userData', process.env.NULLROUTE_PROFILE);
@@ -23,6 +28,7 @@ let activeId = null;
 let nextId = 1;
 let panelOpen = false;
 let blocker;
+let uncloaker;
 const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
 
 function tabState() {
@@ -154,19 +160,26 @@ handle('nav:reload', () => active()?.reload());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
-handle('blocker:info', () => ({ files: blocker?.files || [], rules: blocker?.rules.length || 0 }));
+handle('blocker:info', () => ({ files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0 }));
 handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 
 // Blocks matching requests from tab pages and counts them per tab. The counter
-// resets when the tab starts loading a new top-level page.
+// resets when the tab starts loading a new top-level page. Click IDs are
+// stripped from page and frame URLs by redirect, and subresources whose host
+// is a CNAME alias of a known tracker are blocked (first lookup per host waits
+// for DNS; results are cached).
 function startBlocking() {
   blocker = Blocker.fromDir(RULES_DIR);
   if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${RULES_DIR}; run \`make lists\`. Blocking is off.`);
+  const fixture = CNAME_FIXTURE && JSON.parse(require('fs').readFileSync(CNAME_FIXTURE, 'utf8'));
+  uncloaker = new Uncloaker(loadTargets(CNAME_TARGETS), fixture ? async (h) => (fixture[h] ? [fixture[h]] : []) : undefined);
+  if (!uncloaker.size) console.warn(`NullRoute: no CNAME targets in ${CNAME_TARGETS}; CNAME uncloaking is off.`);
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     const t = byWc.get(details.webContentsId);
     if (!t) return cb({}); // the browser's own UI, or a closed tab
     if (details.resourceType === 'mainFrame') {
       const d = blocker.decide({ url: details.url, resourceType: 'mainFrame' });
+      if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl }); // comes back here without the click IDs
       t.blocked = d.block ? 1 : 0;
       t.top = details.url;
       t.allowAll = d.action === 'allowAllRequests';
@@ -175,8 +188,15 @@ function startBlocking() {
     }
     if (t.allowAll) return cb({});
     const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top });
-    if (d.block) { t.blocked++; pushState(); }
-    cb({ cancel: d.block });
+    if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl });
+    if (d.block) { t.blocked++; pushState(); return cb({ cancel: true }); }
+    if (d.action === 'allow') return cb({}); // an explicit allow is not second-guessed by the CNAME chain
+    let host = '';
+    try { host = new URL(details.url).hostname; } catch { /* not a URL */ }
+    uncloaker.check(host).then((target) => {
+      if (target && byWc.get(details.webContentsId) === t) { t.blocked++; pushState(); }
+      cb({ cancel: !!target });
+    });
   });
 }
 

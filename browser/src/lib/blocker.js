@@ -2,12 +2,13 @@
 // Network blocking engine: evaluates the compiler's Chrome declarativeNetRequest
 // rulesets (dist/chrome/rules_<id>.json) against Electron webRequest details.
 //
-// Supported: block / allow / allowAllRequests actions, priorities, urlFilter
-// (||, |, ^, *), regexFilter, requestDomains, excludedRequestDomains,
-// initiatorDomains, excludedInitiatorDomains, domainType, resourceTypes,
-// excludedResourceTypes, isUrlFilterCaseSensitive. Other action types
-// (redirect, upgradeScheme, modifyHeaders) are ignored: the compiler's
-// chrome target does not emit them.
+// Supported: block / allow / allowAllRequests actions, redirect with
+// queryTransform.removeParams (the compiler's `params` ruleset: click-ID
+// stripping), priorities, urlFilter (||, |, ^, *), regexFilter, requestDomains,
+// excludedRequestDomains, initiatorDomains, excludedInitiatorDomains,
+// domainType, resourceTypes, excludedResourceTypes, isUrlFilterCaseSensitive.
+// Other action types and redirect forms (upgradeScheme, modifyHeaders, url,
+// extensionPath) are ignored: the compiler does not emit them.
 const fs = require('fs');
 const path = require('path');
 
@@ -32,10 +33,24 @@ const TYPE = {
   font: 'font', object: 'object', xhr: 'xmlhttprequest', ping: 'ping', cspReport: 'csp_report', media: 'media',
   webSocket: 'websocket', other: 'other',
 };
-const ACTION_RANK = { allow: 3, allowAllRequests: 2, block: 1 }; // Chrome's order at equal priority
+const ACTION_RANK = { allow: 4, allowAllRequests: 3, block: 2, redirect: 1 }; // Chrome's order at equal priority
 
 function hostOf(url) {
   try { return new URL(url).hostname.toLowerCase(); } catch { return ''; }
+}
+
+/**
+ * Drops query parameters whose raw name is in `names` (case-sensitive, like
+ * Chrome's removeParams). Other parameters keep their exact encoding and order.
+ */
+function stripParams(url, names) {
+  const hash = url.indexOf('#');
+  const frag = hash < 0 ? '' : url.slice(hash);
+  const rest = hash < 0 ? url : url.slice(0, hash);
+  const q = rest.indexOf('?');
+  if (q < 0) return url;
+  const kept = rest.slice(q + 1).split('&').filter((p) => !names.includes(p.split('=')[0]));
+  return rest.slice(0, q) + (kept.length ? `?${kept.join('&')}` : '') + frag;
 }
 
 function domainIn(host, list) {
@@ -61,11 +76,13 @@ function urlFilterRegex(filter, caseSensitive) {
 
 class Blocker {
   constructor(rules = []) {
-    this.rules = rules.filter((r) => ACTION_RANK[r.action?.type]).map((r) => {
+    this.rules = rules.filter((r) => ACTION_RANK[r.action?.type]
+      && (r.action.type !== 'redirect' || r.action.redirect?.transform?.queryTransform?.removeParams)).map((r) => {
       const c = r.condition || {};
       const cs = c.isUrlFilterCaseSensitive === true;
       return {
         id: r.id, priority: r.priority || 1, action: r.action.type, c,
+        removeParams: r.action.redirect?.transform?.queryTransform?.removeParams,
         re: c.regexFilter ? new RegExp(c.regexFilter, cs ? '' : 'i') : c.urlFilter ? urlFilterRegex(c.urlFilter, cs) : null,
       };
     });
@@ -100,7 +117,8 @@ class Blocker {
 
   /**
    * Decides one request. `initiatorUrl` is the top document's URL (empty for a
-   * main-frame load). Returns { block, rule: id|null, action: type|null }.
+   * main-frame load). Returns { block, rule: id|null, action: type|null },
+   * plus `redirectUrl` when a removeParams redirect wins and changes the URL.
    */
   decide({ url, resourceType, initiatorUrl = '' }) {
     if (!/^(https?|wss?):/i.test(url)) return { block: false, rule: null, action: null };
@@ -110,8 +128,13 @@ class Blocker {
       if (best && (r.priority < best.priority || (r.priority === best.priority && ACTION_RANK[r.action] <= ACTION_RANK[best.action]))) continue;
       if (this.matches(r, req)) best = r;
     }
-    return { block: best?.action === 'block', rule: best ? best.id : null, action: best ? best.action : null };
+    const out = { block: best?.action === 'block', rule: best ? best.id : null, action: best ? best.action : null };
+    if (best?.action === 'redirect') {
+      const to = stripParams(url, best.removeParams);
+      if (to !== url) out.redirectUrl = to; // else no-op, so a scoped rule can't loop
+    }
+    return out;
   }
 }
 
-module.exports = { Blocker, urlFilterRegex, siteOf };
+module.exports = { Blocker, urlFilterRegex, siteOf, stripParams };

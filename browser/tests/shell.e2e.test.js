@@ -12,6 +12,7 @@ const { _electron: electron } = require('playwright');
 const page = (title, body = '') => `<!doctype html><title>${title}</title><body>${body}</body>`;
 let server, base, app, ui, profile;
 const hits = [];
+const hosts = []; // "host/path" of every request, for the CNAME test
 
 const tabs = () => ui.evaluate(() => window.nr.getTabs());
 const activeTab = async () => (await tabs()).find((t) => t.active);
@@ -28,6 +29,13 @@ const waitUrl = (suffix) => waitFor(async () => (await activeTab())?.url.endsWit
 test.before(async () => {
   server = http.createServer((req, res) => {
     hits.push(req.url);
+    hosts.push(`${req.headers.host.split(':')[0]}${req.url}`);
+    if (req.url === '/c.js') { res.setHeader('content-type', 'text/javascript'); return res.end('window.c = 1;'); }
+    if (req.url === '/cloaked') {
+      const port = server.address().port;
+      return res.end(page('Cloaked', `<script src="http://metrics.shop.test:${port}/c.js"></script><script src="http://www.shop.test:${port}/c.js"></script>`));
+    }
+    if (req.url.startsWith('/landing')) return res.end(page('Landing'));
     if (req.url === '/ad.js' || req.url === '/ok.js') { res.setHeader('content-type', 'text/javascript'); return res.end(`window.${req.url.slice(1, 3)} = 1;`); }
     res.setHeader('content-type', 'text/html');
     if (req.url === '/ads') return res.end(page('Ads', '<script src="/ad.js"></script><script src="/ok.js"></script>'));
@@ -45,9 +53,18 @@ test.before(async () => {
   fs.writeFileSync(path.join(rules, 'rules_test.json'), JSON.stringify([
     { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/ad.js', resourceTypes: ['script'] } },
   ]));
+  // Like the compiler's rules_params.json: strip gclid/fbclid from pages and frames.
+  fs.writeFileSync(path.join(rules, 'rules_params.json'), JSON.stringify([
+    { id: 1, priority: 1, action: { type: 'redirect', redirect: { transform: { queryTransform: { removeParams: ['fbclid', 'gclid'] } } } },
+      condition: { regexFilter: '^[^#]*[?&](?:fbclid|gclid)=', resourceTypes: ['main_frame', 'sub_frame'] } },
+  ]));
+  // CNAME uncloaking: metrics.shop.test aliases a tracker, www.shop.test doesn't. *.test resolves to the local server.
+  fs.writeFileSync(path.join(rules, 'cname_targets.txt'), '# test\ntracker.test\n');
+  fs.writeFileSync(path.join(rules, 'cname.json'), JSON.stringify({ 'metrics.shop.test': 'shop.tracker.test', 'www.shop.test': 'cdn.test' }));
   app = await electron.launch({
-    args: [path.join(__dirname, '..'), '--no-sandbox'],
-    env: { ...process.env, NULLROUTE_PROFILE: profile, NULLROUTE_RULES: rules },
+    args: [path.join(__dirname, '..'), '--no-sandbox', '--host-resolver-rules=MAP *.test 127.0.0.1'],
+    env: { ...process.env, NULLROUTE_PROFILE: profile, NULLROUTE_RULES: rules,
+      NULLROUTE_CNAME_TARGETS: path.join(rules, 'cname_targets.txt'), NULLROUTE_CNAME_FIXTURE: path.join(rules, 'cname.json') },
   });
   ui = await app.firstWindow();
   await waitFor(async () => (await tabs()).length === 1, 'first tab');
@@ -142,7 +159,7 @@ test('closing the last tab leaves a fresh blank tab', async () => {
 });
 
 test('blocks a matching request, counts it per tab and resets on the next page', async () => {
-  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_test.json'], rules: 1 });
+  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_params.json', 'rules_test.json'], rules: 2, cnameTargets: 1 });
   hits.length = 0;
   await ui.evaluate((u) => window.nr.go(u), `${base}/ads`);
   await waitUrl('/ads');
@@ -155,4 +172,20 @@ test('blocks a matching request, counts it per tab and resets on the next page',
   await waitUrl('/b');
   await waitFor(async () => (await activeTab()).blocked === 0, 'counter reset');
   assert.equal(await ui.textContent('#blocked'), '0');
+});
+
+test('strips click IDs from the page URL before the request is sent', async () => {
+  hits.length = 0;
+  await ui.evaluate((u) => window.nr.go(u), `${base}/landing?id=7&gclid=abc&fbclid=XYZ#top`);
+  await waitUrl('/landing?id=7#top');
+  assert.deepEqual(hits, ['/landing?id=7']); // the tracked URL never reached the server
+  assert.equal(await ui.inputValue('#address'), `${base}/landing?id=7#top`);
+});
+
+test('blocks a subresource whose host is a CNAME alias of a tracker', async () => {
+  hosts.length = 0;
+  await ui.evaluate((u) => window.nr.go(u), `${base}/cloaked`);
+  await waitUrl('/cloaked');
+  await waitFor(async () => (await activeTab()).blocked === 1 && hosts.includes('www.shop.test/c.js'), 'cloaked request blocked');
+  assert.ok(!hosts.includes('metrics.shop.test/c.js'), 'cloaked tracker reached the server');
 });
