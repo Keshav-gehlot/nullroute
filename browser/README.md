@@ -2,7 +2,7 @@
 
 A privacy-first desktop browser built on Electron, which embeds Chromium. A full Chromium fork can't be built in this project's CI, so the browser reuses Chromium through Electron and will reuse NullRoute's compiled filter lists as its blocking engine.
 
-**Status: tabbed shell, network blocking, click-ID stripping and CNAME uncloaking.** Cosmetic filtering, scriptlets and shields are next.
+**Status: tabbed shell, network blocking, click-ID stripping, CNAME uncloaking, cosmetic filtering and scriptlets.** The per-site shields panel is next.
 
 ## What works
 
@@ -13,6 +13,8 @@ A privacy-first desktop browser built on Electron, which embeds Chromium. A full
 - **Network blocking.** At start-up the browser loads every `rules_*.json` the compiler writes to `../dist/chrome/` (run `make lists` first) and blocks matching requests from tab pages. The badge next to the address bar shows how many requests were blocked on the current page; it resets when the tab loads a new page. With no compiled lists it logs a warning and blocks nothing.
 - **Click-ID stripping.** The compiler's `rules_params.json` (click IDs such as `gclid` and `fbclid`, plus the lists' `$removeparam`) is applied to page and frame loads: the request is redirected to the same URL without those parameters before it is sent, so the tracked URL never reaches the server. Other parameters keep their exact encoding and order; `utm_*` tags are kept on purpose (see `compiler/nullroute_compiler/targets/params.py`). When several rules match, each pass strips one rule's parameters and the redirected request is checked again, as in Chrome.
 - **CNAME uncloaking.** A subresource whose host passed the lists (and was not explicitly allowed) is blocked when its CNAME chain (up to 8 hops) points at a tracker in `../dist/dns/cname_targets.txt` (AdGuard cname-trackers, the same file the Android app uses). It counts toward the badge. Lookups use the system resolver through Node's `dns` (1.5 s timeout, results cached 5 minutes per host); the first request to each new host waits for that lookup. DNS errors let the request through. Without the file it logs a warning and uncloaking is off.
+- **Cosmetic filtering.** Element-hiding rules from `../dist/chrome/cosmetic.json` are resolved per frame by the extension's own `CosmeticEngine` (`extension/src/lib/cosmetic.js`): the generic sheet (except on sites with `$generichide`, `$elemhide` or exceptions to generic selectors, as in the extension's `generic.css`), site-specific selectors for the host and its parent domains, minus `#@#` exceptions. The CSS is inserted as a *user* stylesheet at document start, so ads don't flash and the page can't see or remove it.
+- **Scriptlets.** uBO-compatible scriptlets from `../dist/chrome/scriptlets.json` run in the page's own JavaScript world before any page script, using the extension's library (`extension/src/scriptlets/library.js`) unchanged; `#@#+js` exceptions are honoured. Only the entries for the frame's own host are handed to it.
 - History (`Ctrl+H`): newest first, searchable, click to reopen, Clear history. Stored as `history.json` in the Electron profile directory (5,000 entries max).
 
 ### How rules are matched
@@ -23,11 +25,12 @@ A privacy-first desktop browser built on Electron, which embeds Chromium. A full
 - `allowAllRequests` applies to the whole tab when the top-level page matches; a match on an iframe does not yet allowlist just that frame.
 - The initiator of a subresource is the tab's top-level page, not the frame that made the request.
 - CNAME lookups go through the system resolver, which can differ from the resolver Chromium uses (for example with secure DNS turned on); top-level pages are not uncloaked, and only the targets file is consulted (the Android app also checks targets against its DNS blocklist).
+- Every frame gets the whole generic sheet in one insert; fine for the compiled lists, but splitting it is the upgrade if frames slow down. The e2e test covers top-level pages; iframes get the same preload but are not yet tested end to end.
 - Rules are checked one by one; fine for the folded compiler output (a few thousand rules), but an index by domain is the upgrade if page loads slow down.
 
 ## Security model
 
-- Web pages run in `WebContentsView`s with `sandbox`, `contextIsolation` and no Node and no preload.
+- Web pages run in `WebContentsView`s with `sandbox`, `contextIsolation` and no Node. Their only preload is `src/pages/preload.js` (plus the scriptlet library appended at start-up, written to `page-preload.js` in the profile): it exposes nothing to the page and makes one synchronous IPC call, `page:filters`, which the main process answers only for tab pages and only with the filters for the asking frame's own URL.
 - Only the toolbar UI gets a preload, which exposes a small `window.nr` API. The main process rejects IPC from any other sender.
 - The toolbar UI has a strict CSP and never navigates.
 
@@ -43,4 +46,4 @@ npm test                     # unit + Electron end-to-end (Linux: xvfb-run -a np
 
 ## Roadmap
 
-See `../AUTOPILOT.md`: cosmetic filtering and scriptlets → per-site shields panel → settings and privacy defaults → electron-builder packages for Windows and Linux → wider Playwright coverage.
+See `../AUTOPILOT.md`: per-site shields panel → settings and privacy defaults → electron-builder packages for Windows and Linux → wider Playwright coverage.

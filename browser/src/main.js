@@ -6,6 +6,7 @@ const { toUrl, isNavigable } = require('./lib/omnibox');
 const { History } = require('./lib/history');
 const { Blocker } = require('./lib/blocker');
 const { Uncloaker, loadTargets } = require('./lib/cname');
+const { PageFilters, buildPreload } = require('./lib/filters');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
 const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
@@ -29,6 +30,7 @@ let nextId = 1;
 let panelOpen = false;
 let blocker;
 let uncloaker;
+let pageFilters;
 const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
 
 function tabState() {
@@ -160,7 +162,10 @@ handle('nav:reload', () => active()?.reload());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
-handle('blocker:info', () => ({ files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0 }));
+handle('blocker:info', () => ({
+  files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0,
+  cosmetic: !!pageFilters?.cosmetic, scriptletSites: Object.keys(pageFilters?.scriptlets.byDomain || {}).length,
+}));
 handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 
 // Blocks matching requests from tab pages and counts them per tab. The counter
@@ -200,8 +205,23 @@ function startBlocking() {
   });
 }
 
-app.whenReady().then(() => {
+// Cosmetic CSS and scriptlets: a preload in every web frame of a tab asks for
+// its own frame's filters (synchronously, so they apply before page scripts).
+async function startPageFilters() {
+  pageFilters = await PageFilters.fromDir(RULES_DIR);
+  if (!pageFilters.cosmetic) console.warn(`NullRoute: no cosmetic.json in ${RULES_DIR}; element hiding is off.`);
+  const file = path.join(app.getPath('userData'), 'page-preload.js');
+  require('fs').writeFileSync(file, buildPreload());
+  session.defaultSession.registerPreloadScript({ type: 'frame', filePath: file, matches: ['http://*/*', 'https://*/*'] });
+  ipcMain.on('page:filters', (event) => {
+    // Only tab pages get filters, and only for the frame that asks.
+    event.returnValue = byWc.has(event.sender.id) && event.senderFrame ? pageFilters.forUrl(event.senderFrame.url) : null;
+  });
+}
+
+app.whenReady().then(async () => {
   startBlocking();
+  await startPageFilters();
   history = new History(path.join(app.getPath('userData'), 'history.json'));
   win = new BrowserWindow({
     width: 1280,

@@ -35,6 +35,11 @@ test.before(async () => {
       const port = server.address().port;
       return res.end(page('Cloaked', `<script src="http://metrics.shop.test:${port}/c.js"></script><script src="http://www.shop.test:${port}/c.js"></script>`));
     }
+    if (req.url === '/cosmetic') {
+      // The inline script runs at parse time: it sees the scriptlet only if it ran first.
+      return res.end(page('Cosmetic', '<div class="ad-banner">a</div><div id="site-ad">b</div><div id="keep">c</div>'
+        + '<script>document.title = "flag=" + window.nrFlag;</script>'));
+    }
     if (req.url.startsWith('/landing')) return res.end(page('Landing'));
     if (req.url === '/ad.js' || req.url === '/ok.js') { res.setHeader('content-type', 'text/javascript'); return res.end(`window.${req.url.slice(1, 3)} = 1;`); }
     res.setHeader('content-type', 'text/html');
@@ -58,6 +63,11 @@ test.before(async () => {
     { id: 1, priority: 1, action: { type: 'redirect', redirect: { transform: { queryTransform: { removeParams: ['fbclid', 'gclid'] } } } },
       condition: { regexFilter: '^[^#]*[?&](?:fbclid|gclid)=', resourceTypes: ['main_frame', 'sub_frame'] } },
   ]));
+  // Cosmetic filtering and scriptlets (compiler cosmetic.json / scriptlets.json shapes).
+  fs.writeFileSync(path.join(rules, 'cosmetic.json'), JSON.stringify({
+    generic: ['.ad-banner'], genericExcept: {}, specific: { 'site.test': ['#site-ad'] }, exceptions: {}, elemhide: [], generichide: [],
+  }));
+  fs.writeFileSync(path.join(rules, 'scriptlets.json'), JSON.stringify({ byDomain: { 'site.test': [['set-constant', 'nrFlag', 'true']] }, disabled: {} }));
   // CNAME uncloaking: metrics.shop.test aliases a tracker, www.shop.test doesn't. *.test resolves to the local server.
   fs.writeFileSync(path.join(rules, 'cname_targets.txt'), '# test\ntracker.test\n');
   fs.writeFileSync(path.join(rules, 'cname.json'), JSON.stringify({ 'metrics.shop.test': 'shop.tracker.test', 'www.shop.test': 'cdn.test' }));
@@ -159,7 +169,7 @@ test('closing the last tab leaves a fresh blank tab', async () => {
 });
 
 test('blocks a matching request, counts it per tab and resets on the next page', async () => {
-  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_params.json', 'rules_test.json'], rules: 2, cnameTargets: 1 });
+  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_params.json', 'rules_test.json'], rules: 2, cnameTargets: 1, cosmetic: true, scriptletSites: 1 });
   hits.length = 0;
   await ui.evaluate((u) => window.nr.go(u), `${base}/ads`);
   await waitUrl('/ads');
@@ -188,4 +198,22 @@ test('blocks a subresource whose host is a CNAME alias of a tracker', async () =
   await waitUrl('/cloaked');
   await waitFor(async () => (await activeTab()).blocked === 1 && hosts.includes('www.shop.test/c.js'), 'cloaked request blocked');
   assert.ok(!hosts.includes('metrics.shop.test/c.js'), 'cloaked tracker reached the server');
+});
+
+test('hides elements with list CSS and runs scriptlets before page scripts', async () => {
+  const port = server.address().port;
+  await ui.evaluate((u) => window.nr.go(u), `http://www.site.test:${port}/cosmetic`);
+  await waitUrl('/cosmetic');
+  assert.equal((await activeTab()).title, 'flag=true'); // set-constant ran before the inline script
+  const view = await waitFor(() => app.windows().find((w) => w.url().endsWith('/cosmetic')), 'tab page');
+  const shown = (sel) => view.evaluate((s) => getComputedStyle(document.querySelector(s)).display !== 'none', sel);
+  await waitFor(async () => !(await shown('.ad-banner')) && !(await shown('#site-ad')), 'ads hidden');
+  assert.ok(await shown('#keep'));
+  // The page can't see the stylesheet or any NullRoute API.
+  assert.equal(await view.evaluate(() => document.styleSheets.length), 0);
+  assert.equal(await view.evaluate(() => typeof window.__nullrouteScriptlets), 'undefined');
+
+  await ui.evaluate((u) => window.nr.go(u), `${base}/cosmetic`); // 127.0.0.1: generic only, no scriptlet
+  await waitUrl('/cosmetic');
+  assert.equal((await activeTab()).title, 'flag=undefined');
 });
