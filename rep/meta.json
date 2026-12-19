@@ -1,0 +1,8 @@
+{
+ "generatedAt": "2026-12-19T09:19:52+00:00",
+ "format": "see nullroute_compiler/reputation.py",
+ "shardBits": 12,
+ "headBytes": 8,
+ "entries": 1214905,
+ "prefixes": 1214735
+}
