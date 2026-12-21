@@ -45,6 +45,8 @@ npm test                     # unit + Electron end-to-end (Linux: xvfb-run -a np
 
 `NULLROUTE_PROFILE=/some/dir` points the profile somewhere else (the tests use a temp directory). `NULLROUTE_RULES=/some/dir` loads rulesets from another directory (the e2e test uses small stand-ins). `NULLROUTE_CNAME_TARGETS=/some/file` points at another CNAME targets file. For tests only, `NULLROUTE_CNAME_FIXTURE=/some/file.json` (`{ "host": "cname target" }`) replaces DNS lookups.
 
+Privacy settings are available from the gear button. Third-party cookies are blocked for the browser session. Search can use DuckDuckGo, Google or Brave Search. Canvas/audio farbling can be disabled globally (site shield overrides still apply), and “Clear site data and cache on exit” waits for the profile cleanup to finish before quitting.
+
 ## Roadmap
 
 See `../AUTOPILOT.md`: settings and privacy defaults → electron-builder packages for Windows and Linux → wider Playwright coverage.

@@ -8,6 +8,7 @@ const { Blocker } = require('./lib/blocker');
 const { Uncloaker, loadTargets } = require('./lib/cname');
 const { PageFilters, buildPreload } = require('./lib/filters');
 const { SiteShields } = require('./lib/site-shields');
+const { Settings } = require('./lib/settings');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
 const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
@@ -18,6 +19,7 @@ const CNAME_FIXTURE = process.env.NULLROUTE_CNAME_FIXTURE;
 
 // Tests point the profile at a temp directory so runs never share state.
 if (process.env.NULLROUTE_PROFILE) app.setPath('userData', process.env.NULLROUTE_PROFILE);
+app.commandLine.appendSwitch('disable-third-party-cookies');
 
 const CHROME_HEIGHT = 80; // tab strip + toolbar, must match ui.css
 const HOME = 'about:blank';
@@ -33,6 +35,7 @@ let blocker;
 let uncloaker;
 let pageFilters;
 let shields;
+let settings;
 const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
 
 function tabState() {
@@ -154,7 +157,7 @@ handle('tab:close', (id) => closeTab(id));
 handle('tab:activate', (id) => activate(id));
 handle('tabs:get', () => tabState());
 handle('nav:go', (input) => {
-  const url = toUrl(input);
+  const url = toUrl(input, (q) => settings.searchUrl(q));
   if (!url) return false;
   active()?.loadURL(url).catch(() => {});
   return url;
@@ -172,6 +175,12 @@ handle('shields:set', (site, key, value) => {
   active()?.reload();
   pushState();
   return result;
+});
+handle('settings:get', () => settings.get());
+handle('settings:set', (key, value) => {
+  const next = settings.set(key, value);
+  if (key === 'farbling') active()?.reload();
+  return next;
 });
 handle('blocker:info', () => ({
   files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0,
@@ -238,12 +247,13 @@ async function startPageFilters() {
     const flags = shields.forHost(host);
     if (flags.cosmetic === false) f.css = '';
     if (flags.scriptlets === false) f.scriptlets = null;
-    f.fingerprinting = flags.fingerprinting !== false;
+    f.fingerprinting = settings.get().farbling && flags.fingerprinting !== false;
     event.returnValue = f;
   });
 }
 
 app.whenReady().then(async () => {
+  settings = new Settings(path.join(app.getPath('userData'), 'settings.json'));
   startBlocking();
   await startPageFilters();
   history = new History(path.join(app.getPath('userData'), 'history.json'));
@@ -273,5 +283,17 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+let clearedBeforeQuit = false;
+app.on('before-quit', (event) => {
+  if (!settings?.get().clearOnExit || clearedBeforeQuit) return;
+  // Electron does not wait for async before-quit listeners. Cancel once, clear,
+  // then quit again so the setting actually finishes before the app exits.
+  event.preventDefault();
+  Promise.all([
+    session.defaultSession.clearStorageData({ storages: ['cookies', 'filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'serviceworkers', 'cachestorage'] }),
+    session.defaultSession.clearCache(),
+  ]).catch((error) => console.warn('NullRoute: could not fully clear profile data on exit:', error.message))
+    .finally(() => { clearedBeforeQuit = true; app.quit(); });
+});
 
 module.exports = { tabState }; // for tests via electronApp.evaluate

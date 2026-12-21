@@ -19,6 +19,7 @@
     <span id="blocked" role="status" title="Requests blocked on this page" aria-label="0 requests blocked">0</span>
     <button type="button" id="history-btn" class="icon" title="History (Ctrl+H)" aria-label="History" aria-pressed="false">&#9776;</button>
     <button type="button" id="shields-btn" class="icon" title="Site shields" aria-label="Site shields" aria-pressed="false">&#9673;</button>
+    <button type="button" id="settings-btn" class="icon" title="Privacy settings" aria-label="Privacy settings" aria-pressed="false">&#9881;</button>
   </form>
   <section id="history" hidden aria-label="History">
     <header>
@@ -33,6 +34,11 @@
     <header><h1>Site shields</h1><span id="shields-site"></span></header>
     <div id="shield-controls"></div>
     <p>Changes apply to this site and its subdomains. Reloads the current page.</p>
+  </section>
+  <section id="settings-panel" hidden aria-label="Privacy settings">
+    <header><h1>Privacy settings</h1></header>
+    <div id="settings-controls"></div>
+    <p>Third-party cookies are always blocked. Clearing on exit removes this profile's site data and cache.</p>
   </section>
   <script src="ui.js"></script>
 </body>

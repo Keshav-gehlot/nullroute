@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('nr', {
   blockerInfo: call('blocker:info'),
   shieldsGet: call('shields:get'),
   shieldsSet: call('shields:set'),
+  settingsGet: call('settings:get'),
+  settingsSet: call('settings:set'),
   onTabs: (fn) => ipcRenderer.on('tabs', (_e, s) => fn(s)),
   onFocusAddress: (fn) => ipcRenderer.on('focus-address', () => fn()),
   onToggleHistory: (fn) => ipcRenderer.on('toggle-history', () => fn()),
