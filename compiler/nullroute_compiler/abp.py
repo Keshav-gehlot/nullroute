@@ -4,10 +4,9 @@ Produces a platform-neutral intermediate representation (IR) that the
 per-platform targets (Chrome DNR, Safari content blocker, DNS blocklist)
 translate into their native formats.
 
-Only the subset of syntax that can be enforced faithfully on every target
-is accepted. Anything else (regex filters, scriptlets, procedural cosmetic
-filters, $redirect, $csp, ...) is counted and skipped, never approximated,
-so a compiled rule never blocks more than its source filter intended.
+Only syntax that can be enforced faithfully by a target is emitted for that
+target. Target-specific conditions such as regexes and request methods are
+preserved where supported and skipped elsewhere rather than approximated.
 """
 from __future__ import annotations
 
@@ -44,7 +43,7 @@ UNSUPPORTED_OPTIONS = {
     "popup", "csp", "redirect", "redirect-rule", "queryprune",
     "rewrite", "header", "sitekey", "webrtc", "permissions", "replace",
     "cookie", "genericblock", "badfilter", "empty", "mp4", "inline-script",
-    "inline-font", "urltransform", "uritransform", "method", "to", "from",
+    "inline-font", "urltransform", "uritransform", "to", "from",
     "strict1p", "strict3p", "all", "ipaddress",
     "requestheader", "responseheader", "stealth", "jsonprune", "hls",
     "urlskip", "reason", "ehide", "shide", "ghide", "doc",
@@ -65,6 +64,7 @@ def is_valid_domain(d: str) -> bool:
 class NetworkFilter:
     """A URL-blocking (or allowing) filter."""
     pattern: str                       # ABP pattern ('' = match everything)
+    regex_pattern: str | None = None   # ABP /regex/ pattern, preserved for targets with regex support
     exception: bool = False            # @@ rule
     important: bool = False
     match_case: bool = False
@@ -78,6 +78,8 @@ class NetworkFilter:
     elemhide: bool = False             # @@...$elemhide
     generichide: bool = False          # @@...$generichide
     removeparam: str | None = None     # $removeparam=name (plain names only)
+    request_methods: frozenset[str] = frozenset()
+    excluded_request_methods: frozenset[str] = frozenset()
     source: str = ""
 
     @property
@@ -95,6 +97,7 @@ class NetworkFilter:
         return bool(self.resource_types or self.excluded_resource_types or self.party
                     or self.include_domains or self.exclude_domains
                     or self.exclude_request_domains or self.match_case
+                    or self.request_methods or self.excluded_request_methods
                     or self.important or self.document or self.elemhide
                     or self.generichide or self.removeparam is not None)
 
@@ -310,9 +313,15 @@ def _parse_network(line: str, res: ParseResult) -> None:
     sep = _find_options_sep(body)
     pattern, opts_str = (body[:sep], body[sep + 1:]) if sep != -1 else (body, "")
 
+    regex_pattern = None
     if len(pattern) >= 2 and pattern.startswith("/") and pattern.endswith("/"):
-        res.skipped["network:regex"] += 1
-        return
+        regex_pattern = pattern[1:-1]
+        try:
+            re.compile(regex_pattern)
+        except re.error:
+            res.skipped["network:invalid-regex"] += 1
+            return
+        pattern = ""
 
     rtypes: set[str] = set()
     ex_rtypes: set[str] = set()
@@ -320,6 +329,8 @@ def _parse_network(line: str, res: ParseResult) -> None:
     inc_d: frozenset[str] = frozenset()
     exc_d: frozenset[str] = frozenset()
     deny: frozenset[str] = frozenset()
+    request_methods: set[str] = set()
+    excluded_request_methods: set[str] = set()
     important = match_case = document = elemhide = generichide = False
     removeparam = None
 
@@ -358,6 +369,13 @@ def _parse_network(line: str, res: ParseResult) -> None:
             important = True
         elif key == "match-case":
             match_case = True
+        elif key == "method":
+            methods = {method.strip().lower() for method in value.split("|") if method.strip()}
+            valid_methods = {"connect", "delete", "get", "head", "options", "patch", "post", "put", "other"}
+            if not methods or not methods.issubset(valid_methods):
+                res.skipped["network:method"] += 1
+                return
+            (excluded_request_methods if neg else request_methods).update(methods)
         elif key == "document" and not neg:
             document = True
         elif key == "elemhide" and exception:
@@ -389,11 +407,11 @@ def _parse_network(line: str, res: ParseResult) -> None:
     if pattern in ("*", "|", "||"):
         pattern = ""
 
-    if not pattern and not (inc_d or document or elemhide or generichide or removeparam):
+    if not pattern and not regex_pattern and not (inc_d or document or elemhide or generichide or removeparam):
         # A match-everything rule with no scope would block the whole web.
         res.skipped["network:unscoped-empty"] += 1
         return
-    if not pattern and (elemhide or generichide or document) and not inc_d:
+    if not pattern and not regex_pattern and (elemhide or generichide or document) and not inc_d:
         res.skipped["network:unscoped-empty"] += 1
         return
 
@@ -412,6 +430,9 @@ def _parse_network(line: str, res: ParseResult) -> None:
         elemhide=elemhide,
         generichide=generichide,
         removeparam=removeparam,
+        regex_pattern=regex_pattern,
+        request_methods=frozenset(request_methods),
+        excluded_request_methods=frozenset(excluded_request_methods),
         source=line,
     ))
 

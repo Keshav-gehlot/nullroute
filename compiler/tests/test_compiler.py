@@ -32,13 +32,25 @@ def test_negated_types_and_first_party():
     assert f.excluded_resource_types == {"image"} and f.party == "first"
 
 
-def test_unsupported_and_regex_are_skipped_not_approximated():
+def test_regex_filters_and_method_options_are_preserved_for_capable_targets():
     r = parse_abp(["/ad[0-9]+\\.js/", "||x.com^$popup", "||y.com^$redirect=noop.js",
                    "||z.com^$csp=script-src 'none'", "example.com#?#div:-abp-has(.ad)",
-                   "example.com##+js(abort-on-property-read, x)"])
-    assert r.network == [] and r.cosmetic == []
-    assert r.skipped["network:regex"] == 1
+                   "example.com##+js(abort-on-property-read, x)",
+                   r"/\.googlevideo\.com\/videoplayback\?expire=(?:[02-9]\d+|1[1-68-9]\d+|17[1-7]\d+)&/$xhr,3p,method=get,domain=www.youtube.com"])
+    assert len(r.network) == 2 and r.cosmetic == []
+    assert r.network[0].regex_pattern == r"ad[0-9]+\.js"
+    yt = r.network[1]
+    assert yt.regex_pattern.startswith(r"\.googlevideo")
+    assert yt.request_methods == {"get"}
+    assert yt.resource_types == {"xmlhttprequest"} and yt.party == "third"
+    assert yt.include_domains == {"www.youtube.com"}
     assert r.skipped["network:option:popup"] == 1
+    dnr, _ = chrome.to_dnr(r.network)
+    rule = next(x for x in dnr if "regexFilter" in x["condition"])
+    assert rule["condition"]["requestMethods"] == ["get"]
+    assert rule["condition"]["regexFilter"] == yt.regex_pattern
+    safari_rules, _ = safari.build_network(r.network)
+    assert safari_rules == []
 
 
 def test_entity_domains_rejected():

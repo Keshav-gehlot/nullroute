@@ -4,7 +4,7 @@ const path = require('path');
 const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const { toUrl, isNavigable } = require('./lib/omnibox');
 const { History } = require('./lib/history');
-const { Blocker } = require('./lib/blocker');
+const { Blocker, siteOf } = require('./lib/blocker');
 const { Uncloaker, loadTargets } = require('./lib/cname');
 const { PageFilters, buildPreload } = require('./lib/filters');
 const { SiteShields } = require('./lib/site-shields');
@@ -60,6 +60,13 @@ function pushState() {
   if (win && !win.isDestroyed()) win.webContents.send('tabs', tabState());
 }
 
+let statePushQueued = false;
+function pushStateSoon() {
+  if (statePushQueued) return;
+  statePushQueued = true;
+  setTimeout(() => { statePushQueued = false; pushState(); }, 80);
+}
+
 function layout() {
   if (!win) return;
   const [w, h] = win.getContentSize();
@@ -76,7 +83,7 @@ function createTab(url = HOME, activate = true) {
   const id = nextId++;
   const wc = view.webContents;
   tabs.set(id, view);
-  byWc.set(wc.id, { id, blocked: 0, top: '', allowAll: false });
+  byWc.set(wc.id, { id, blocked: 0, top: '', topSite: '', allowAll: false });
   order.push(id);
   win.contentView.addChildView(view);
 
@@ -206,10 +213,14 @@ function startBlocking() {
     if (!t) return cb({}); // the browser's own UI, or a closed tab
     if (details.resourceType === 'mainFrame') {
       let site = '';
-      try { site = shields.forHost(new URL(details.url).hostname).site; } catch { /* non-web */ }
+      try {
+        const host = new URL(details.url).hostname;
+        site = shields.forHost(host).site;
+        t.topSite = siteOf(host);
+      } catch { t.topSite = ''; /* non-web */ }
       const siteFlags = shields.forHost(site);
       if (siteFlags.blocking === false) { t.blocked = 0; t.top = details.url; t.allowAll = true; pushState(); return cb({}); }
-      const d = blocker.decide({ url: details.url, resourceType: 'mainFrame' });
+      const d = blocker.decide({ url: details.url, resourceType: 'mainFrame', method: details.method });
       if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl }); // comes back here without the click IDs
       t.blocked = d.block ? 1 : 0;
       t.top = details.url;
@@ -219,14 +230,18 @@ function startBlocking() {
     }
     if (t.allowAll) return cb({});
     if (shields.forHost(new URL(t.top || '').hostname).blocking === false) return cb({});
-    const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top });
+    const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top, method: details.method });
     if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl });
-    if (d.block) { t.blocked++; pushState(); return cb({ cancel: true }); }
+    if (d.block) { t.blocked++; pushStateSoon(); return cb({ cancel: true }); }
     if (d.action === 'allow') return cb({}); // an explicit allow is not second-guessed by the CNAME chain
     let host = '';
     try { host = new URL(details.url).hostname; } catch { /* not a URL */ }
+    // CNAME cloaking is a first-party alias technique. Direct third-party
+    // trackers have already gone through the filter rules, so skip DNS for
+    // their hosts and keep normal subresource loads from waiting on DNS.
+    if (!host || !t.topSite || siteOf(host) !== t.topSite) return cb({});
     uncloaker.check(host).then((target) => {
-      if (target && byWc.get(details.webContentsId) === t) { t.blocked++; pushState(); }
+      if (target && byWc.get(details.webContentsId) === t) { t.blocked++; pushStateSoon(); }
       cb({ cancel: !!target });
     });
   });

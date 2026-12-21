@@ -1,6 +1,6 @@
 {
   "name": "nullroute-browser",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "NullRoute Browser: a privacy-first desktop browser on Electron (Chromium)",
   "main": "src/main.js",
