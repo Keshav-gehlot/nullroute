@@ -7,6 +7,7 @@ const { History } = require('./lib/history');
 const { Blocker } = require('./lib/blocker');
 const { Uncloaker, loadTargets } = require('./lib/cname');
 const { PageFilters, buildPreload } = require('./lib/filters');
+const { SiteShields } = require('./lib/site-shields');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
 const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
@@ -31,6 +32,7 @@ let panelOpen = false;
 let blocker;
 let uncloaker;
 let pageFilters;
+let shields;
 const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
 
 function tabState() {
@@ -45,6 +47,7 @@ function tabState() {
       canForward: wc.navigationHistory.canGoForward(),
       active: id === activeId,
       blocked: byWc.get(wc.id)?.blocked || 0,
+      shields: (() => { try { return shields?.forHost(new URL(wc.getURL()).hostname) || null; } catch { return null; } })(),
     };
   });
 }
@@ -162,6 +165,14 @@ handle('nav:reload', () => active()?.reload());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
+handle('shields:get', () => { try { return shields.forHost(new URL(active()?.getURL() || '').hostname); } catch { return null; } });
+handle('shields:set', (site, key, value) => {
+  const result = shields.set(site, key, value);
+  // Reload applies cosmetic/scriptlet changes at document start.
+  active()?.reload();
+  pushState();
+  return result;
+});
 handle('blocker:info', () => ({
   files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0,
   cosmetic: !!pageFilters?.cosmetic, scriptletSites: Object.keys(pageFilters?.scriptlets.byDomain || {}).length,
@@ -175,6 +186,7 @@ handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 // for DNS; results are cached).
 function startBlocking() {
   blocker = Blocker.fromDir(RULES_DIR);
+  shields = new SiteShields(path.join(app.getPath('userData'), 'site-shields.json'));
   if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${RULES_DIR}; run \`make lists\`. Blocking is off.`);
   const fixture = CNAME_FIXTURE && JSON.parse(require('fs').readFileSync(CNAME_FIXTURE, 'utf8'));
   uncloaker = new Uncloaker(loadTargets(CNAME_TARGETS), fixture ? async (h) => (fixture[h] ? [fixture[h]] : []) : undefined);
@@ -183,6 +195,10 @@ function startBlocking() {
     const t = byWc.get(details.webContentsId);
     if (!t) return cb({}); // the browser's own UI, or a closed tab
     if (details.resourceType === 'mainFrame') {
+      let site = '';
+      try { site = shields.forHost(new URL(details.url).hostname).site; } catch { /* non-web */ }
+      const siteFlags = shields.forHost(site);
+      if (siteFlags.blocking === false) { t.blocked = 0; t.top = details.url; t.allowAll = true; pushState(); return cb({}); }
       const d = blocker.decide({ url: details.url, resourceType: 'mainFrame' });
       if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl }); // comes back here without the click IDs
       t.blocked = d.block ? 1 : 0;
@@ -192,6 +208,7 @@ function startBlocking() {
       return cb({ cancel: d.block });
     }
     if (t.allowAll) return cb({});
+    if (shields.forHost(new URL(t.top || '').hostname).blocking === false) return cb({});
     const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top });
     if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl });
     if (d.block) { t.blocked++; pushState(); return cb({ cancel: true }); }
@@ -215,7 +232,13 @@ async function startPageFilters() {
   session.defaultSession.registerPreloadScript({ type: 'frame', filePath: file, matches: ['http://*/*', 'https://*/*'] });
   ipcMain.on('page:filters', (event) => {
     // Only tab pages get filters, and only for the frame that asks.
-    event.returnValue = byWc.has(event.sender.id) && event.senderFrame ? pageFilters.forUrl(event.senderFrame.url) : null;
+    const f = byWc.has(event.sender.id) && event.senderFrame ? pageFilters.forUrl(event.senderFrame.url) : null;
+    if (!f) { event.returnValue = null; return; }
+    const host = new URL(event.senderFrame.url).hostname;
+    const flags = shields.forHost(host);
+    if (flags.cosmetic === false) f.css = '';
+    if (flags.scriptlets === false) f.scriptlets = null;
+    event.returnValue = f;
   });
 }
 

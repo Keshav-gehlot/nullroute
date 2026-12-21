@@ -86,3 +86,21 @@ window.nr.onToggleHistory(() => showHistory(panel.hidden));
 $('history-q').addEventListener('input', fillHistory);
 $('history-clear').addEventListener('click', async () => { await window.nr.historyClear(); fillHistory(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) showHistory(false); });
+
+const shieldPanel = $('shields-panel');
+const shieldNames = [['blocking', 'Network blocking'], ['cosmetic', 'Cosmetic filtering'], ['scriptlets', 'Scriptlets'], ['fingerprinting', 'Fingerprint protection']];
+async function showShields(open) {
+  shieldPanel.hidden = !open;
+  $('shields-btn').setAttribute('aria-pressed', String(open));
+  panel.hidden = true;
+  await window.nr.panel(open);
+  if (!open) return;
+  const s = await window.nr.shieldsGet();
+  $('shields-site').textContent = s?.site || 'Open a website to configure shields';
+  $('shield-controls').replaceChildren(...(s?.site ? shieldNames.map(([key, label]) => {
+    const b = el('button', { type: 'button', textContent: `${label}: ${s[key] === false ? 'Off' : 'On'}` });
+    b.addEventListener('click', async () => { await window.nr.shieldsSet(s.site, key, s[key] === false); showShields(true); });
+    return b;
+  }) : []));
+}
+$('shields-btn').addEventListener('click', () => showShields(shieldPanel.hidden));

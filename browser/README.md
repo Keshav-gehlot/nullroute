@@ -2,7 +2,7 @@
 
 A privacy-first desktop browser built on Electron, which embeds Chromium. A full Chromium fork can't be built in this project's CI, so the browser reuses Chromium through Electron and will reuse NullRoute's compiled filter lists as its blocking engine.
 
-**Status: tabbed shell, network blocking, click-ID stripping, CNAME uncloaking, cosmetic filtering and scriptlets.** The per-site shields panel is next.
+**Status: tabbed shell, network blocking, click-ID stripping, CNAME uncloaking, cosmetic filtering, scriptlets and per-site shields.**
 
 ## What works
 
@@ -16,6 +16,7 @@ A privacy-first desktop browser built on Electron, which embeds Chromium. A full
 - **Cosmetic filtering.** Element-hiding rules from `../dist/chrome/cosmetic.json` are resolved per frame by the extension's own `CosmeticEngine` (`extension/src/lib/cosmetic.js`): the generic sheet (except on sites with `$generichide`, `$elemhide` or exceptions to generic selectors, as in the extension's `generic.css`), site-specific selectors for the host and its parent domains, minus `#@#` exceptions. The CSS is inserted as a *user* stylesheet at document start, so ads don't flash and the page can't see or remove it.
 - **Scriptlets.** uBO-compatible scriptlets from `../dist/chrome/scriptlets.json` run in the page's own JavaScript world before any page script, using the extension's library (`extension/src/scriptlets/library.js`) unchanged; `#@#+js` exceptions are honoured. Only the entries for the frame's own host are handed to it.
 - History (`Ctrl+H`): newest first, searchable, click to reopen, Clear history. Stored as `history.json` in the Electron profile directory (5,000 entries max).
+- **Per-site shields.** The shield icon opens controls for network blocking, cosmetic filtering, scriptlets and fingerprint protection. Overrides are stored in `site-shields.json` in the Electron profile, apply to a site and its subdomains, and reload the active page when changed. Network blocking and cosmetic/scriptlet switches take effect. Fingerprint protection is saved and exposed in the panel, but the browser does not yet inject the extension's farbling code; this switch is reserved until that integration is implemented.
 
 ### How rules are matched
 
@@ -46,4 +47,4 @@ npm test                     # unit + Electron end-to-end (Linux: xvfb-run -a np
 
 ## Roadmap
 
-See `../AUTOPILOT.md`: per-site shields panel → settings and privacy defaults → electron-builder packages for Windows and Linux → wider Playwright coverage.
+See `../AUTOPILOT.md`: settings and privacy defaults → electron-builder packages for Windows and Linux → wider Playwright coverage.
