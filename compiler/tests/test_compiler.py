@@ -272,6 +272,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
         "example.com##+js(aopr, adblockDetector)",
         "news.com,~m.news.com##+js(set, ads.enabled, false)",
         "video.com##+js(json-prune, playerResponse.adPlacements playerResponse.playerAds)",
+        "www.youtube.com##+js(json-prune-fetch-response, playerResponse.adPlacements playerResponse.playerAds, , propsToMatch, /player\\?|get_watch/)",
         "shop.com##+js(acs, document.createElement, /ad\\,block/)",
         "x.com##+js(trusted-replace-xhr-response, a, b)",   # unsupported -> skipped
         "##+js(aopr, foo)",                                  # generic -> skipped
@@ -282,6 +283,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
     assert ("abort-on-property-read", ("adblockDetector",)) in names
     assert ("set-constant", ("ads.enabled", "false")) in names
     assert ("json-prune", ("playerResponse.adPlacements playerResponse.playerAds",)) in names
+    assert ("json-prune-fetch-response", ("playerResponse.adPlacements playerResponse.playerAds", "", "propsToMatch", "/player\\?|get_watch/")) in names
     assert ("abort-current-script", ("document.createElement", "/ad,block/")) in names
     assert r.skipped["scriptlet:unsupported"] == 1
     assert r.skipped["scriptlet:generic"] == 1
@@ -290,7 +292,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
     assert ir["byDomain"]["news.com"] == [["set-constant", "ads.enabled", "false"]]
     assert ir["disabled"]["m.news.com"] == ["set-constant|ads.enabled|false"]
     assert ir["disabled"]["blog.com"] == ["*"]
-    assert stats["domains"] == 4
+    assert stats["domains"] == 5
 
 
 def test_removeparam_and_click_id_rules():

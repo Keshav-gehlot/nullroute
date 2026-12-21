@@ -129,6 +129,7 @@ SCRIPTLET_ALIASES = {
     "no-window-open-if": "no-window-open-if", "nowoif": "no-window-open-if",
     "prevent-window-open": "no-window-open-if",
     "json-prune": "json-prune",
+    "json-prune-fetch-response": "json-prune-fetch-response",
 }
 
 
