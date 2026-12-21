@@ -238,6 +238,7 @@ async function startPageFilters() {
     const flags = shields.forHost(host);
     if (flags.cosmetic === false) f.css = '';
     if (flags.scriptlets === false) f.scriptlets = null;
+    f.fingerprinting = flags.fingerprinting !== false;
     event.returnValue = f;
   });
 }

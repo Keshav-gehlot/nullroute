@@ -10,6 +10,7 @@ const { pathToFileURL } = require('url');
 
 const EXT = path.join(__dirname, '..', '..', '..', 'extension', 'src');
 const SCRIPTLET_LIBRARY = path.join(EXT, 'scriptlets', 'library.js');
+const FARBLE_SCRIPT = path.join(EXT, 'shields', 'farble.js');
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
@@ -74,7 +75,12 @@ class PageFilters {
 
 /** The tab preload: src/pages/preload.js with the scriptlet library appended (sandboxed preloads can't require files). */
 function buildPreload() {
-  return `${fs.readFileSync(path.join(__dirname, '..', 'pages', 'preload.js'), 'utf8')}\n${fs.readFileSync(SCRIPTLET_LIBRARY, 'utf8')}\n`;
+  const source = fs.readFileSync(FARBLE_SCRIPT, 'utf8').trim();
+  const start = source.indexOf('(() => {');
+  const end = source.lastIndexOf('})();');
+  const body = start >= 0 && end > start ? source.slice(start + '(() => {'.length, end) : source;
+  if (body === source) throw new Error('Unexpected farble.js wrapper');
+  return `${fs.readFileSync(path.join(__dirname, '..', 'pages', 'preload.js'), 'utf8')}\n${fs.readFileSync(SCRIPTLET_LIBRARY, 'utf8')}\nfunction __nullrouteFarble() {${body}\n}\n`;
 }
 
 module.exports = { PageFilters, buildPreload };
