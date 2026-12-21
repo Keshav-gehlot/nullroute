@@ -22,6 +22,13 @@ function scriptletsFor(host, rules, fetch) {
   return window;
 }
 
+class FakeXHR {
+  constructor() { this.responseURL = ''; this._text = ''; }
+  open(_method, url) { this.responseURL = url; }
+  get responseText() { return this._text; }
+  get response() { return this._text; }
+}
+
 test('json-prune-fetch-response removes matched ad metadata and keeps playback fields', async () => {
   const url = 'https://www.youtube.com/youtubei/v1/player?video=abc';
   const original = { playerResponse: { adPlacements: [{ ad: true }], playerAds: [{ ad: true }], videoDetails: { title: 'Example' } } };
@@ -58,4 +65,22 @@ test('json-prune-fetch-response handles URL prefixes and last-array paths', asyn
   ], async (request) => new FakeResponse(JSON.stringify(value), String(request)));
   const data = await (await window.fetch(url)).json();
   assert.deepEqual(JSON.parse(JSON.stringify(data)), { entries: [{ keep: true }, { command: { reelWatchEndpoint: { adClientParams: {}, videoId: 'abc' } } }] });
+});
+
+test('json-prune-xhr-response removes matched YouTube player ad metadata', () => {
+  const window = { location: { hostname: 'www.youtube.com' }, addEventListener() {} };
+  const run = vm.runInNewContext(`${source}\n__nullrouteScriptlets`, {
+    window, location: window.location, Response: FakeResponse, XMLHttpRequest: FakeXHR,
+  });
+  run({ byDomain: { 'www.youtube.com': [
+    ['json-prune-xhr-response', 'adPlacements adSlots playerResponse.adPlacements playerResponse.adSlots', '', 'propsToMatch', '/\\/player(?:\\?.+)?$/'],
+  ] }, disabled: {} });
+  const xhr = new FakeXHR();
+  xhr.open('POST', 'https://www.youtube.com/youtubei/v1/player?key=test');
+  xhr._text = JSON.stringify({ adPlacements: [1], adSlots: [2], playerResponse: { adPlacements: [3], videoDetails: { title: 'Video' } } });
+  assert.deepEqual(JSON.parse(xhr.responseText), { playerResponse: { videoDetails: { title: 'Video' } } });
+  const other = new FakeXHR();
+  other.open('POST', 'https://www.youtube.com/youtubei/v1/next');
+  other._text = JSON.stringify({ adPlacements: [1] });
+  assert.deepEqual(JSON.parse(other.responseText), { adPlacements: [1] });
 });

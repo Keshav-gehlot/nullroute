@@ -1,6 +1,6 @@
 {
   "name": "nullroute-browser",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "NullRoute Browser: a privacy-first desktop browser on Electron (Chromium)",
   "main": "src/main.js",
@@ -16,15 +16,49 @@
   "build": {
     "appId": "org.nullroute.browser",
     "productName": "NullRoute Browser",
-    "directories": { "output": "out" },
-    "files": ["src/**", "package.json"],
-    "extraResources": [
-      { "from": "../extension/src", "to": "extension/src", "filter": ["lib/**", "scriptlets/library.js", "shields/farble.js"] },
-      { "from": "../dist", "to": "dist", "filter": ["chrome/**", "dns/cname_targets.txt"] }
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "src/**",
+      "package.json"
     ],
-    "win": { "target": ["nsis", "portable"] },
-    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true },
-    "linux": { "target": ["AppImage", "deb"], "category": "Network;WebBrowser" }
+    "extraResources": [
+      {
+        "from": "../extension/src",
+        "to": "extension/src",
+        "filter": [
+          "lib/**",
+          "scriptlets/library.js",
+          "shields/farble.js"
+        ]
+      },
+      {
+        "from": "../dist",
+        "to": "dist",
+        "filter": [
+          "chrome/**",
+          "dns/cname_targets.txt"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Network;WebBrowser"
+    }
   },
   "devDependencies": {
     "electron": "45.7.0",

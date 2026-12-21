@@ -130,6 +130,7 @@ SCRIPTLET_ALIASES = {
     "prevent-window-open": "no-window-open-if",
     "json-prune": "json-prune",
     "json-prune-fetch-response": "json-prune-fetch-response",
+    "json-prune-xhr-response": "json-prune-xhr-response",
 }
 
 

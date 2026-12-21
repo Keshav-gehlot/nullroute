@@ -250,6 +250,56 @@ function __nullrouteScriptlets(DATA) {
         },
       });
     },
+
+    // XHR variant used by current YouTube player requests. Read through the
+    // native getters and rewrite only matching JSON responses.
+    'json-prune-xhr-response'(rawPrune = '', rawNeedles = '', matchMode = '', rawUrlPattern = '') {
+      const prunePaths = rawPrune.split(/ +/).filter(Boolean).map((p) => p.split('.'));
+      const needlePaths = rawNeedles.split(/ +/).filter(Boolean);
+      if (!prunePaths.length || typeof XMLHttpRequest !== 'function') return;
+      let urlPattern = matchMode === 'propsToMatch' ? rawUrlPattern : matchMode;
+      if (urlPattern.startsWith('url:')) urlPattern = urlPattern.slice(4);
+      const urlMatches = urlPattern ? patternToRegex(urlPattern) : null;
+      if (urlPattern && !urlMatches) return;
+      const prune = (obj) => {
+        if (!obj || typeof obj !== 'object') return obj;
+        if (needlePaths.length && !needlePaths.every((p) => hasPath(obj, p))) return obj;
+        for (const path of prunePaths) deletePath(obj, path);
+        return obj;
+      };
+      const matches = (xhr) => {
+        if (!urlMatches) return true;
+        urlMatches.lastIndex = 0;
+        return urlMatches.test(xhr.responseURL || xhr.__nullrouteRequestUrl || '');
+      };
+      const rewriteText = (xhr, text) => {
+        if (typeof text !== 'string' || !matches(xhr)) return text;
+        try { return JSON.stringify(prune(JSON.parse(text))); } catch { return text; }
+      };
+      const proto = XMLHttpRequest.prototype;
+      const nativeOpen = proto.open;
+      proto.open = new Proxy(nativeOpen, {
+        apply(target, thisArg, args) {
+          try { thisArg.__nullrouteRequestUrl = String(args[1] || ''); } catch { /* ignore */ }
+          return ReflectApply(target, thisArg, args);
+        },
+      });
+      for (const property of ['responseText', 'response']) {
+        const descriptor = getOwnPropertyDescriptor(proto, property);
+        if (!descriptor || typeof descriptor.get !== 'function' || !descriptor.configurable) continue;
+        defineProperty(proto, property, {
+          configurable: descriptor.configurable,
+          enumerable: descriptor.enumerable,
+          get() {
+            const value = ReflectApply(descriptor.get, this, []);
+            if (!matches(this)) return value;
+            if (property === 'responseText' || typeof value === 'string') return rewriteText(this, value);
+            if (value && typeof value === 'object') return prune(value);
+            return value;
+          },
+        });
+      }
+    },
   };
 
   function wrapTimer(name, needle, delay) {
