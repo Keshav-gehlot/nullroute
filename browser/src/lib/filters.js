@@ -8,7 +8,9 @@ const fs = require('fs');
 const path = require('path');
 const { pathToFileURL } = require('url');
 
-const EXT = path.join(__dirname, '..', '..', '..', 'extension', 'src');
+const EXT = process.resourcesPath && require('electron').app.isPackaged
+  ? path.join(process.resourcesPath, 'extension', 'src')
+  : path.join(__dirname, '..', '..', '..', 'extension', 'src');
 const SCRIPTLET_LIBRARY = path.join(EXT, 'scriptlets', 'library.js');
 const FARBLE_SCRIPT = path.join(EXT, 'shields', 'farble.js');
 

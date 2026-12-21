@@ -47,6 +47,10 @@ npm test                     # unit + Electron end-to-end (Linux: xvfb-run -a np
 
 Privacy settings are available from the gear button. Third-party cookies are blocked for the browser session. Search can use DuckDuckGo, Google or Brave Search. Canvas/audio farbling can be disabled globally (site shield overrides still apply), and “Clear site data and cache on exit” waits for the profile cleanup to finish before quitting.
 
+## Windows executable
+
+Run `npm ci`, then `npm run package:win` from `browser/`. This compiles the current filter lists and creates both `out/NullRoute Browser Setup 0.1.0.exe` (installer) and `out/NullRoute Browser 0.1.0.exe` (portable executable). Launch either file to run the browser. The executable bundles Chromium, the extension filter engine, and the compiled lists. Builds are unsigned until a Windows code-signing certificate is configured.
+
 ## Roadmap
 
 See `../AUTOPILOT.md`: settings and privacy defaults → electron-builder packages for Windows and Linux → wider Playwright coverage.

@@ -11,9 +11,10 @@ const { SiteShields } = require('./lib/site-shields');
 const { Settings } = require('./lib/settings');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
-const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
+const APP_RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
+const RULES_DIR = process.env.NULLROUTE_RULES || path.join(APP_RESOURCES, 'dist', 'chrome');
 // CNAME-uncloaking targets, written by `make lists` next to the DNS lists.
-const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(RULES_DIR, '..', 'dns', 'cname_targets.txt');
+const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(APP_RESOURCES, 'dist', 'dns', 'cname_targets.txt');
 // Testing only: a JSON file { host: cnameTarget } used instead of DNS.
 const CNAME_FIXTURE = process.env.NULLROUTE_CNAME_FIXTURE;
 
