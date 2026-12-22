@@ -6,6 +6,7 @@ import pytest
 
 from nullroute_compiler.abp import parse_abp, parse_hosts
 from nullroute_compiler.domains import minimize, subtract
+from nullroute_compiler import re2_limit
 from nullroute_compiler.targets import chrome, cosmetic, dns, safari
 
 
@@ -144,6 +145,37 @@ def test_chrome_validator_catches_bad_rules():
     errs = chrome.validate(bad)
     assert any("||*" in e for e in errs) and any("duplicate" in e for e in errs)
     assert any("empty resourceTypes" in e for e in errs)
+
+
+def test_re2_limit_fits_or_splits_literal_alternations():
+    small = r"^https?://ads\.example/"
+    assert re2_limit.fit(small) == [small]
+
+    branches = [f"host{i:03d}" for i in range(90)]
+    pattern = r"^https://(?:" + "|".join(branches) + r")\.example/ads"
+    pieces = re2_limit.fit(pattern)
+    assert len(pieces) > 1
+    assert all(re2_limit.fits(piece) for piece in pieces)
+    for branch in branches:
+        url = f"https://{branch}.example/ads"
+        assert any(re.search(piece, url) for piece in pieces)
+    assert not any(re.search(piece, "https://outsider.example/ads") for piece in pieces)
+
+
+def test_chrome_splits_supported_regex_and_drops_oversized_one():
+    branches = [f"host{i:03d}" for i in range(90)]
+    pattern = r"^https://(?:" + "|".join(branches) + r")\.example/ads"
+    rules, stats = chrome.to_dnr(net(f"/{pattern}/"))
+    regex_rules = [r for r in rules if "regexFilter" in r["condition"]]
+    assert len(regex_rules) > 1
+    assert stats["regex_split"] == len(regex_rules) - 1
+    assert chrome.validate(rules) == []
+
+    # A quantified arbitrary-byte expression cannot be divided into literal
+    # alternatives without changing what it matches, so skip the bad rule.
+    rules, stats = chrome.to_dnr(net(r"/x.{500,}y/"))
+    assert rules == []
+    assert stats["regex_oversize_dropped"] == 1
 
 
 # ---------------------------------------------------------------- safari
