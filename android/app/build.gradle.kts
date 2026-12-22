@@ -118,5 +118,8 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.haze)
     implementation(libs.haze.glass)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
     debugImplementation(libs.compose.ui.tooling)
 }

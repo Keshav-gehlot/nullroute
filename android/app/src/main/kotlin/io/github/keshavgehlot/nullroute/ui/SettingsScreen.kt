@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import io.github.keshavgehlot.nullroute.BuildConfig
+import io.github.keshavgehlot.nullroute.auth.GoogleAccountCard
 import io.github.keshavgehlot.nullroute.core.CompatMode
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.core.DomainMatcher
@@ -200,6 +201,9 @@ private fun MainSettings(app: NullRouteApp, modifier: Modifier, open: (Page) -> 
                 ListUpdateWorker.schedule(context, it)
             })
         }
+
+        Section("Account")
+        GoogleAccountCard(Modifier.padding(horizontal = 20.dp))
 
         Section("About")
         Text(
