@@ -70,5 +70,9 @@ test('the tab preload carries the extension scriptlet library', () => {
   const src = buildPreload();
   assert.match(src, /ipcRenderer\.sendSync\('page:filters'\)/);
   assert.match(src, /function __nullrouteScriptlets\(DATA\)/);
+  assert.match(src, /function __nullrouteFarble\(\)/);
+  assert.match(src, /contextBridge\.executeInMainWorld\(\{ func: __nullrouteFarble \}\)/);
+  assert.match(src, /wrap\(HTMLCanvasElement\.prototype, 'toDataURL'/);
+  assert.match(src, /AudioBuffer\?\.prototype/);
   new Function(src); // eslint-disable-line no-new-func -- parses as one script
 });

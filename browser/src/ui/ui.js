@@ -86,3 +86,51 @@ window.nr.onToggleHistory(() => showHistory(panel.hidden));
 $('history-q').addEventListener('input', fillHistory);
 $('history-clear').addEventListener('click', async () => { await window.nr.historyClear(); fillHistory(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !panel.hidden) showHistory(false); });
+
+const shieldPanel = $('shields-panel');
+const shieldNames = [['blocking', 'Network blocking'], ['cosmetic', 'Cosmetic filtering'], ['scriptlets', 'Scriptlets'], ['fingerprinting', 'Fingerprint protection']];
+async function showShields(open) {
+  shieldPanel.hidden = !open;
+  $('shields-btn').setAttribute('aria-pressed', String(open));
+  panel.hidden = true;
+  await window.nr.panel(open);
+  if (!open) return;
+  const s = await window.nr.shieldsGet();
+  $('shields-site').textContent = s?.site || 'Open a website to configure shields';
+  $('shield-controls').replaceChildren(...(s?.site ? shieldNames.map(([key, label]) => {
+    const b = el('button', { type: 'button', textContent: `${label}: ${s[key] === false ? 'Off' : 'On'}` });
+    b.addEventListener('click', async () => { await window.nr.shieldsSet(s.site, key, s[key] === false); showShields(true); });
+    return b;
+  }) : []));
+}
+$('shields-btn').addEventListener('click', () => showShields(shieldPanel.hidden));
+
+const settingsPanel = $('settings-panel');
+async function showSettings(open) {
+  settingsPanel.hidden = !open;
+  $('settings-btn').setAttribute('aria-pressed', String(open));
+  panel.hidden = true;
+  shieldPanel.hidden = true;
+  $('shields-btn').setAttribute('aria-pressed', 'false');
+  await window.nr.panel(open);
+  if (!open) return;
+  const s = await window.nr.settingsGet();
+  const engine = el('select', { 'aria-label': 'Search engine' });
+  for (const [value, label] of [['duckduckgo', 'DuckDuckGo'], ['google', 'Google'], ['brave', 'Brave Search']]) {
+    const option = el('option', { value, textContent: label });
+    option.selected = s.searchEngine === value;
+    engine.append(option);
+  }
+  engine.addEventListener('change', async () => { await window.nr.settingsSet('searchEngine', engine.value); });
+  const controls = [el('label', {}, 'Search engine', engine)];
+  for (const [key, label] of [['farbling', 'Canvas and audio fingerprint protection'], ['clearOnExit', 'Clear site data and cache on exit']]) {
+    const button = el('button', { type: 'button', textContent: `${label}: ${s[key] ? 'On' : 'Off'}` });
+    button.addEventListener('click', async () => { await window.nr.settingsSet(key, !s[key]); showSettings(true); });
+    controls.push(button);
+  }
+  const cookies = el('button', { type: 'button', textContent: 'Third-party cookies: Blocked', disabled: true });
+  controls.push(cookies);
+  $('settings-controls').replaceChildren(...controls);
+}
+$('settings-btn').addEventListener('click', () => showSettings(settingsPanel.hidden));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !settingsPanel.hidden) showSettings(false); });

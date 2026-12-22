@@ -70,6 +70,29 @@ test('urlFilter and regexFilter', () => {
   assert.equal(sub('https://re.test/abc').block, false);
 });
 
+test('indexes anchored host filters while preserving subdomain and path matching', () => {
+  const indexed = new Blocker([
+    { id: 30, priority: 1, action: { type: 'block' }, condition: { urlFilter: '||cdn.example.test/assets/ad.js' } },
+  ]);
+  assert.equal(indexed.decide({ url: 'https://cdn.example.test/assets/ad.js', resourceType: 'script' }).block, true);
+  assert.equal(indexed.decide({ url: 'https://img.cdn.example.test/assets/ad.js', resourceType: 'script' }).block, true);
+  assert.equal(indexed.decide({ url: 'https://notcdn.example.test/assets/ad.js', resourceType: 'script' }).block, false);
+  assert.equal(indexed.decide({ url: 'https://cdn.example.test/assets/app.js', resourceType: 'script' }).block, false);
+});
+
+test('matches method-specific YouTube stream regexes without blocking other methods', () => {
+  const filter = new Blocker([{
+    id: 31, priority: 1, action: { type: 'block' }, condition: {
+      regexFilter: '\\.googlevideo\\.com\\/videoplayback\\?expire=(?:[02-9]\\d+|1[1-68-9]\\d+|17[1-7]\\d+)&',
+      requestMethods: ['get'], resourceTypes: ['xmlhttprequest'], domainType: 'thirdParty', initiatorDomains: ['youtube.com'],
+    },
+  }]);
+  const url = 'https://rr3---sn-q4fl6n6y.googlevideo.com/videoplayback?expire=5005480965&itag=18';
+  assert.equal(filter.decide({ url, method: 'GET', resourceType: 'xhr', initiatorUrl: 'https://www.youtube.com/watch?v=x' }).block, true);
+  assert.equal(filter.decide({ url, method: 'POST', resourceType: 'xhr', initiatorUrl: 'https://www.youtube.com/watch?v=x' }).block, false);
+  assert.equal(filter.decide({ url, method: 'GET', resourceType: 'xhr', initiatorUrl: 'https://news.example/' }).block, false);
+});
+
 test('non-web schemes are never touched', () => {
   assert.equal(sub('data:image/png;base64,AAAA').block, false);
   assert.equal(sub('file:///etc/hosts').block, false);

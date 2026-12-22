@@ -79,8 +79,8 @@ def _star(domains: Iterable[str]) -> list[str]:
 
 
 def _network_rule(f: NetworkFilter) -> list[dict] | None:
-    if f.exclude_request_domains:
-        return None  # WebKit has no request-domain exclusion
+    if f.regex_pattern or f.exclude_request_domains or f.request_methods or f.excluded_request_methods:
+        return None  # WebKit cannot faithfully reproduce these conditions here
     if f.include_domains and f.exclude_domains:
         return None  # WebKit cannot combine if-domain and unless-domain
     trigger: dict = {"url-filter": abp_to_regex(f.pattern)}

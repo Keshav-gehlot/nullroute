@@ -40,6 +40,10 @@ def _condition_key(f: NetworkFilter) -> dict:
         cond["excludedInitiatorDomains"] = sorted(f.exclude_domains)
     if f.exclude_request_domains:
         cond["excludedRequestDomains"] = sorted(f.exclude_request_domains)
+    if f.request_methods:
+        cond["requestMethods"] = sorted(f.request_methods)
+    if f.excluded_request_methods:
+        cond["excludedRequestMethods"] = sorted(f.excluded_request_methods)
     if f.match_case:
         cond["isUrlFilterCaseSensitive"] = True
     return cond
@@ -82,7 +86,9 @@ def to_dnr(filters: Iterable[NetworkFilter], hosts: Iterable[str] = ()) -> tuple
             grouped[key].add(domain)
             stats["folded"] += 1
             continue
-        if f.pattern:
+        if f.regex_pattern:
+            cond["regexFilter"] = f.regex_pattern
+        elif f.pattern:
             cond["urlFilter"] = f.pattern
         body = {"priority": priority, "action": action, "condition": cond}
         singles[json.dumps(body, sort_keys=True)] = body

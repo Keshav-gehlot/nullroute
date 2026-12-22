@@ -32,13 +32,25 @@ def test_negated_types_and_first_party():
     assert f.excluded_resource_types == {"image"} and f.party == "first"
 
 
-def test_unsupported_and_regex_are_skipped_not_approximated():
+def test_regex_filters_and_method_options_are_preserved_for_capable_targets():
     r = parse_abp(["/ad[0-9]+\\.js/", "||x.com^$popup", "||y.com^$redirect=noop.js",
                    "||z.com^$csp=script-src 'none'", "example.com#?#div:-abp-has(.ad)",
-                   "example.com##+js(abort-on-property-read, x)"])
-    assert r.network == [] and r.cosmetic == []
-    assert r.skipped["network:regex"] == 1
+                   "example.com##+js(abort-on-property-read, x)",
+                   r"/\.googlevideo\.com\/videoplayback\?expire=(?:[02-9]\d+|1[1-68-9]\d+|17[1-7]\d+)&/$xhr,3p,method=get,domain=www.youtube.com"])
+    assert len(r.network) == 2 and r.cosmetic == []
+    assert r.network[0].regex_pattern == r"ad[0-9]+\.js"
+    yt = r.network[1]
+    assert yt.regex_pattern.startswith(r"\.googlevideo")
+    assert yt.request_methods == {"get"}
+    assert yt.resource_types == {"xmlhttprequest"} and yt.party == "third"
+    assert yt.include_domains == {"www.youtube.com"}
     assert r.skipped["network:option:popup"] == 1
+    dnr, _ = chrome.to_dnr(r.network)
+    rule = next(x for x in dnr if "regexFilter" in x["condition"])
+    assert rule["condition"]["requestMethods"] == ["get"]
+    assert rule["condition"]["regexFilter"] == yt.regex_pattern
+    safari_rules, _ = safari.build_network(r.network)
+    assert safari_rules == []
 
 
 def test_entity_domains_rejected():
@@ -272,6 +284,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
         "example.com##+js(aopr, adblockDetector)",
         "news.com,~m.news.com##+js(set, ads.enabled, false)",
         "video.com##+js(json-prune, playerResponse.adPlacements playerResponse.playerAds)",
+        "www.youtube.com##+js(json-prune-fetch-response, playerResponse.adPlacements playerResponse.playerAds, , propsToMatch, /player\\?|get_watch/)",
         "shop.com##+js(acs, document.createElement, /ad\\,block/)",
         "x.com##+js(trusted-replace-xhr-response, a, b)",   # unsupported -> skipped
         "##+js(aopr, foo)",                                  # generic -> skipped
@@ -282,6 +295,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
     assert ("abort-on-property-read", ("adblockDetector",)) in names
     assert ("set-constant", ("ads.enabled", "false")) in names
     assert ("json-prune", ("playerResponse.adPlacements playerResponse.playerAds",)) in names
+    assert ("json-prune-fetch-response", ("playerResponse.adPlacements playerResponse.playerAds", "", "propsToMatch", "/player\\?|get_watch/")) in names
     assert ("abort-current-script", ("document.createElement", "/ad,block/")) in names
     assert r.skipped["scriptlet:unsupported"] == 1
     assert r.skipped["scriptlet:generic"] == 1
@@ -290,7 +304,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
     assert ir["byDomain"]["news.com"] == [["set-constant", "ads.enabled", "false"]]
     assert ir["disabled"]["m.news.com"] == ["set-constant|ads.enabled|false"]
     assert ir["disabled"]["blog.com"] == ["*"]
-    assert stats["domains"] == 4
+    assert stats["domains"] == 5
 
 
 def test_removeparam_and_click_id_rules():

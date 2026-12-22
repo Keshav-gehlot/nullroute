@@ -95,9 +95,14 @@
         "name": "HaGeZi Threat Intelligence Feeds"
       },
       {
-        "url": "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+        "url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE/phishing-domains-ACTIVE1.txt",
         "license": "MIT",
-        "name": "Phishing.Database (active)"
+        "name": "Phishing.Database (active, part 1)"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE/phishing-domains-ACTIVE2.txt",
+        "license": "MIT",
+        "name": "Phishing.Database (active, part 2)"
       }
     ],
     "popular": {

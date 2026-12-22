@@ -4,19 +4,23 @@ const path = require('path');
 const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
 const { toUrl, isNavigable } = require('./lib/omnibox');
 const { History } = require('./lib/history');
-const { Blocker } = require('./lib/blocker');
+const { Blocker, siteOf } = require('./lib/blocker');
 const { Uncloaker, loadTargets } = require('./lib/cname');
 const { PageFilters, buildPreload } = require('./lib/filters');
+const { SiteShields } = require('./lib/site-shields');
+const { Settings } = require('./lib/settings');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
-const RULES_DIR = process.env.NULLROUTE_RULES || path.join(__dirname, '..', '..', 'dist', 'chrome');
+const APP_RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
+const RULES_DIR = process.env.NULLROUTE_RULES || path.join(APP_RESOURCES, 'dist', 'chrome');
 // CNAME-uncloaking targets, written by `make lists` next to the DNS lists.
-const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(RULES_DIR, '..', 'dns', 'cname_targets.txt');
+const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(APP_RESOURCES, 'dist', 'dns', 'cname_targets.txt');
 // Testing only: a JSON file { host: cnameTarget } used instead of DNS.
 const CNAME_FIXTURE = process.env.NULLROUTE_CNAME_FIXTURE;
 
 // Tests point the profile at a temp directory so runs never share state.
 if (process.env.NULLROUTE_PROFILE) app.setPath('userData', process.env.NULLROUTE_PROFILE);
+app.commandLine.appendSwitch('disable-third-party-cookies');
 
 const CHROME_HEIGHT = 80; // tab strip + toolbar, must match ui.css
 const HOME = 'about:blank';
@@ -31,6 +35,8 @@ let panelOpen = false;
 let blocker;
 let uncloaker;
 let pageFilters;
+let shields;
+let settings;
 const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
 
 function tabState() {
@@ -45,12 +51,20 @@ function tabState() {
       canForward: wc.navigationHistory.canGoForward(),
       active: id === activeId,
       blocked: byWc.get(wc.id)?.blocked || 0,
+      shields: (() => { try { return shields?.forHost(new URL(wc.getURL()).hostname) || null; } catch { return null; } })(),
     };
   });
 }
 
 function pushState() {
   if (win && !win.isDestroyed()) win.webContents.send('tabs', tabState());
+}
+
+let statePushQueued = false;
+function pushStateSoon() {
+  if (statePushQueued) return;
+  statePushQueued = true;
+  setTimeout(() => { statePushQueued = false; pushState(); }, 80);
 }
 
 function layout() {
@@ -69,7 +83,7 @@ function createTab(url = HOME, activate = true) {
   const id = nextId++;
   const wc = view.webContents;
   tabs.set(id, view);
-  byWc.set(wc.id, { id, blocked: 0, top: '', allowAll: false });
+  byWc.set(wc.id, { id, blocked: 0, top: '', topSite: '', allowAll: false });
   order.push(id);
   win.contentView.addChildView(view);
 
@@ -151,7 +165,7 @@ handle('tab:close', (id) => closeTab(id));
 handle('tab:activate', (id) => activate(id));
 handle('tabs:get', () => tabState());
 handle('nav:go', (input) => {
-  const url = toUrl(input);
+  const url = toUrl(input, (q) => settings.searchUrl(q));
   if (!url) return false;
   active()?.loadURL(url).catch(() => {});
   return url;
@@ -162,6 +176,20 @@ handle('nav:reload', () => active()?.reload());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
+handle('shields:get', () => { try { return shields.forHost(new URL(active()?.getURL() || '').hostname); } catch { return null; } });
+handle('shields:set', (site, key, value) => {
+  const result = shields.set(site, key, value);
+  // Reload applies cosmetic/scriptlet changes at document start.
+  active()?.reload();
+  pushState();
+  return result;
+});
+handle('settings:get', () => settings.get());
+handle('settings:set', (key, value) => {
+  const next = settings.set(key, value);
+  if (key === 'farbling') active()?.reload();
+  return next;
+});
 handle('blocker:info', () => ({
   files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0,
   cosmetic: !!pageFilters?.cosmetic, scriptletSites: Object.keys(pageFilters?.scriptlets.byDomain || {}).length,
@@ -175,6 +203,7 @@ handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 // for DNS; results are cached).
 function startBlocking() {
   blocker = Blocker.fromDir(RULES_DIR);
+  shields = new SiteShields(path.join(app.getPath('userData'), 'site-shields.json'));
   if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${RULES_DIR}; run \`make lists\`. Blocking is off.`);
   const fixture = CNAME_FIXTURE && JSON.parse(require('fs').readFileSync(CNAME_FIXTURE, 'utf8'));
   uncloaker = new Uncloaker(loadTargets(CNAME_TARGETS), fixture ? async (h) => (fixture[h] ? [fixture[h]] : []) : undefined);
@@ -183,7 +212,15 @@ function startBlocking() {
     const t = byWc.get(details.webContentsId);
     if (!t) return cb({}); // the browser's own UI, or a closed tab
     if (details.resourceType === 'mainFrame') {
-      const d = blocker.decide({ url: details.url, resourceType: 'mainFrame' });
+      let site = '';
+      try {
+        const host = new URL(details.url).hostname;
+        site = shields.forHost(host).site;
+        t.topSite = siteOf(host);
+      } catch { t.topSite = ''; /* non-web */ }
+      const siteFlags = shields.forHost(site);
+      if (siteFlags.blocking === false) { t.blocked = 0; t.top = details.url; t.allowAll = true; pushState(); return cb({}); }
+      const d = blocker.decide({ url: details.url, resourceType: 'mainFrame', method: details.method });
       if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl }); // comes back here without the click IDs
       t.blocked = d.block ? 1 : 0;
       t.top = details.url;
@@ -192,14 +229,19 @@ function startBlocking() {
       return cb({ cancel: d.block });
     }
     if (t.allowAll) return cb({});
-    const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top });
+    if (shields.forHost(new URL(t.top || '').hostname).blocking === false) return cb({});
+    const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top, method: details.method });
     if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl });
-    if (d.block) { t.blocked++; pushState(); return cb({ cancel: true }); }
+    if (d.block) { t.blocked++; pushStateSoon(); return cb({ cancel: true }); }
     if (d.action === 'allow') return cb({}); // an explicit allow is not second-guessed by the CNAME chain
     let host = '';
     try { host = new URL(details.url).hostname; } catch { /* not a URL */ }
+    // CNAME cloaking is a first-party alias technique. Direct third-party
+    // trackers have already gone through the filter rules, so skip DNS for
+    // their hosts and keep normal subresource loads from waiting on DNS.
+    if (!host || !t.topSite || siteOf(host) !== t.topSite) return cb({});
     uncloaker.check(host).then((target) => {
-      if (target && byWc.get(details.webContentsId) === t) { t.blocked++; pushState(); }
+      if (target && byWc.get(details.webContentsId) === t) { t.blocked++; pushStateSoon(); }
       cb({ cancel: !!target });
     });
   });
@@ -215,11 +257,19 @@ async function startPageFilters() {
   session.defaultSession.registerPreloadScript({ type: 'frame', filePath: file, matches: ['http://*/*', 'https://*/*'] });
   ipcMain.on('page:filters', (event) => {
     // Only tab pages get filters, and only for the frame that asks.
-    event.returnValue = byWc.has(event.sender.id) && event.senderFrame ? pageFilters.forUrl(event.senderFrame.url) : null;
+    const f = byWc.has(event.sender.id) && event.senderFrame ? pageFilters.forUrl(event.senderFrame.url) : null;
+    if (!f) { event.returnValue = null; return; }
+    const host = new URL(event.senderFrame.url).hostname;
+    const flags = shields.forHost(host);
+    if (flags.cosmetic === false) f.css = '';
+    if (flags.scriptlets === false) f.scriptlets = null;
+    f.fingerprinting = settings.get().farbling && flags.fingerprinting !== false;
+    event.returnValue = f;
   });
 }
 
 app.whenReady().then(async () => {
+  settings = new Settings(path.join(app.getPath('userData'), 'settings.json'));
   startBlocking();
   await startPageFilters();
   history = new History(path.join(app.getPath('userData'), 'history.json'));
@@ -249,5 +299,17 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+let clearedBeforeQuit = false;
+app.on('before-quit', (event) => {
+  if (!settings?.get().clearOnExit || clearedBeforeQuit) return;
+  // Electron does not wait for async before-quit listeners. Cancel once, clear,
+  // then quit again so the setting actually finishes before the app exits.
+  event.preventDefault();
+  Promise.all([
+    session.defaultSession.clearStorageData({ storages: ['cookies', 'filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'serviceworkers', 'cachestorage'] }),
+    session.defaultSession.clearCache(),
+  ]).catch((error) => console.warn('NullRoute: could not fully clear profile data on exit:', error.message))
+    .finally(() => { clearedBeforeQuit = true; app.quit(); });
+});
 
 module.exports = { tabState }; // for tests via electronApp.evaluate

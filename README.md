@@ -98,7 +98,7 @@ flowchart LR
   T1 & T2 & T3 & T4 & T5 & T6 & T7 --> R["report.json<br/>counts, skips, SHA-256"]
 ```
 
-Each source list is marked with the platforms that can use it. AdGuard's 300k cloaked-subdomain list, for example, goes only to Chrome: it's over Safari's cap, and Android uncloaks live instead. Filters that can't be reproduced faithfully on a target (regex filters, `$redirect`, `$csp`, procedural cosmetics) are **skipped and counted**, never approximated, so a compiled rule never blocks more than its source filter intended.
+Each source list is marked with the platforms that can use it. AdGuard's 300k cloaked-subdomain list, for example, goes only to Chrome: it's over Safari's cap, and Android uncloaks live instead. Filters that a target can't reproduce faithfully (such as regex and method conditions on Safari, `$redirect`, `$csp`, or procedural cosmetics) are **skipped and counted**, never approximated, so a compiled rule never blocks more than its source filter intended.
 
 ### Chrome: what happens to a request
 
@@ -429,7 +429,7 @@ A random split looks good, but it's leakage: the model memorises which companies
 
 ### Deliberately not applied
 
-- **YouTube video ads.** YouTube's SABR streaming protocol enforces a server-side backoff when ad placements are stripped client-side, so json-prune-style blocking now produces "fake buffering". NullRoute makes no YouTube video-ad claim.
+- **YouTube video ads.** The browser applies the current upstream player-response and method-specific stream rules. YouTube can change its ad delivery, and some ads share the same stream path as the video, so blocking can still be incomplete or affect playback.
 - **Differential list updates.** CI rebuilds daily and the apps download only when the version changes. Diff patches would cut bandwidth but aren't needed at this size.
 
 ---

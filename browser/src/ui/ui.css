@@ -27,6 +27,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #blocked.some { color: #fff; background: #c2410c; border-color: #c2410c; }
 #address { flex: 1; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border); background: var(--bg); color: var(--fg); font: inherit; }
 #history-btn[aria-pressed="true"] { background: var(--tab-active); color: var(--accent); }
+#settings-btn[aria-pressed="true"] { background: var(--tab-active); color: var(--accent); }
 
 #history { position: absolute; inset: 80px 0 0 0; overflow: auto; padding: 16px 24px; background: var(--bg); }
 #history header { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
@@ -39,3 +40,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 #history-list .time { color: var(--muted); width: 56px; flex: none; }
 #history-list .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #history-list .u { color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+#shields-panel { position: absolute; z-index: 2; top: 80px; right: 10px; width: 330px; padding: 16px; background: var(--bar); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 30px #0008; }
+#shields-panel header { display: flex; align-items: center; justify-content: space-between; }
+#shields-panel h1 { font-size: 16px; }
+#shields-panel button { display: block; width: 100%; margin: 6px 0; padding: 9px; text-align: left; border: 1px solid var(--border); border-radius: 5px; }
+#shields-panel p { color: var(--muted); }
+#settings-panel { position: absolute; z-index: 2; top: 80px; right: 10px; width: 360px; padding: 16px; background: var(--bar); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 30px #0008; }
+#settings-panel header { display: flex; align-items: center; }
+#settings-panel h1 { font-size: 16px; }
+#settings-panel button, #settings-panel select { display: block; width: 100%; margin: 6px 0; padding: 9px; color: var(--fg); background: var(--bg); text-align: left; border: 1px solid var(--border); border-radius: 5px; }
+#settings-panel p { color: var(--muted); }
