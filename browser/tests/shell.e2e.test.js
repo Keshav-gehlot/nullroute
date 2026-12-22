@@ -194,7 +194,10 @@ test('strips click IDs from the page URL before the request is sent', async () =
 
 test('blocks a subresource whose host is a CNAME alias of a tracker', async () => {
   hosts.length = 0;
-  await ui.evaluate((u) => window.nr.go(u), `${base}/cloaked`);
+  // The page must be on the same site as the cloaked subresource: CNAME cloaking is a
+  // first-party technique, and the browser skips DNS for ordinary third-party hosts.
+  const port = server.address().port;
+  await ui.evaluate((u) => window.nr.go(u), `http://www.shop.test:${port}/cloaked`);
   await waitUrl('/cloaked');
   await waitFor(async () => (await activeTab()).blocked === 1 && hosts.includes('www.shop.test/c.js'), 'cloaked request blocked');
   assert.ok(!hosts.includes('metrics.shop.test/c.js'), 'cloaked tracker reached the server');
