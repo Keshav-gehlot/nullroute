@@ -37,6 +37,7 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "io.github.keshavgehlot.nullroute"
@@ -44,6 +45,14 @@ android {
         targetSdk = 36
         versionCode = 2
         versionName = "1.1.0"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++20"
+            }
+        }
         // The `lists` branch CI publishes compiled lists to (see .github/workflows/lists.yml).
         buildConfigField(
             "String", "LISTS_BRANCH_URL",
@@ -79,6 +88,12 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
 }

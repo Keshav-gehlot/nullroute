@@ -118,12 +118,21 @@ class PrefixSet private constructor(private val sorted: IntArray) {
     val size: Int get() = sorted.size
 
     // Values are stored with the sign bit flipped so signed order == unsigned order.
-    fun contains(prefix: Int): Boolean = java.util.Arrays.binarySearch(sorted, prefix xor Int.MIN_VALUE) >= 0
+    fun contains(prefix: Int): Boolean {
+        NativeAccel.prefixContains?.let { native ->
+            return native(sorted, prefix)
+        }
+        return java.util.Arrays.binarySearch(sorted, prefix xor Int.MIN_VALUE) >= 0
+    }
 
     companion object {
         private val MAGIC = byteArrayOf('N'.code.toByte(), 'R'.code.toByte(), 'P'.code.toByte(), '1'.code.toByte())
 
         fun decode(blob: ByteArray): PrefixSet {
+            NativeAccel.prefixDecode?.let { native ->
+                val decoded = native(blob)
+                if (decoded != null) return PrefixSet(decoded)
+            }
             require(blob.size >= 13 && blob.copyOf(4).contentEquals(MAGIC)) { "not a NullRoute prefix set" }
             val count = u32(blob, 4).toInt()
             val k = blob[8].toInt() and 0xff

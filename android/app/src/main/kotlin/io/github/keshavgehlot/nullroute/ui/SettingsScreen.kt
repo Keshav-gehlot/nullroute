@@ -58,6 +58,7 @@ import io.github.keshavgehlot.nullroute.data.AppInfo
 import io.github.keshavgehlot.nullroute.data.ListUpdateWorker
 import io.github.keshavgehlot.nullroute.data.Upstream
 import io.github.keshavgehlot.nullroute.data.UserRule
+import io.github.keshavgehlot.nullroute.ndk.NullRouteNative
 import io.github.keshavgehlot.nullroute.vpn.NullRouteVpnService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -202,7 +203,7 @@ private fun MainSettings(app: NullRouteApp, modifier: Modifier, open: (Page) -> 
 
         Section("About")
         Text(
-            "NullRoute ${BuildConfig.VERSION_NAME}\n\nFilter lists: EasyList and EasyPrivacy (GPLv3 / CC BY-SA 3.0), " +
+            "NullRoute ${BuildConfig.VERSION_NAME} (engine: ${NullRouteNative.engineLabel()})\n\nFilter lists: EasyList and EasyPrivacy (GPLv3 / CC BY-SA 3.0), " +
                 "StevenBlack hosts (MIT). Lists are verified by SHA-256 before every update.\n\n" +
                 "For protection that survives reboots and app restarts, turn on Always-on VPN for NullRoute in " +
                 "Settings › Network & internet › VPN.",

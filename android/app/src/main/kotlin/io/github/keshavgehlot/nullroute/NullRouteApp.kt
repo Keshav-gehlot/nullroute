@@ -9,6 +9,7 @@ import io.github.keshavgehlot.nullroute.data.BlocklistRepository
 import io.github.keshavgehlot.nullroute.data.ListUpdateWorker
 import io.github.keshavgehlot.nullroute.data.Settings
 import io.github.keshavgehlot.nullroute.core.QueryLog
+import io.github.keshavgehlot.nullroute.ndk.NullRouteNative
 import io.github.keshavgehlot.nullroute.widget.StatusWidget
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
@@ -37,6 +38,7 @@ class NullRouteApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        NullRouteNative.install()
         settings = Settings(this)
         lists = BlocklistRepository(this, settings)
         apps = AppResolver(this)

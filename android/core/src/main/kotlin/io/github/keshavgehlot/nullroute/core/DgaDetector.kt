@@ -22,6 +22,15 @@ class DgaDetector(
     private val minLength: Int,
     private val multiPartSuffixes: Set<String>,
 ) {
+    private val flatTable: DoubleArray by lazy {
+        val stride = alphabet.length + 1
+        DoubleArray(table.size * stride).also { flat ->
+            for (r in table.indices) {
+                System.arraycopy(table[r], 0, flat, r * stride, stride)
+            }
+        }
+    }
+
     enum class Level { NONE, FLAG, BLOCK }
 
     fun siteLabel(name: String): String? {
@@ -35,7 +44,11 @@ class DgaDetector(
     fun score(name: String): Double? {
         if (name.endsWith(".arpa") || name.endsWith(".local") || name.endsWith(".lan")) return null
         val label = siteLabel(name) ?: return null
-        if (label.length < minLength || label.startsWith("xn--") || label.any { alphabet.indexOf(it) < 0 }) return null
+        if (label.length < minLength || label.startsWith("xn--")) return null
+        NativeAccel.dgaScore?.let { native ->
+            return native(alphabet, flatTable, label)
+        }
+        if (label.any { alphabet.indexOf(it) < 0 }) return null
         var sum = 0.0
         var prevRow = 0                                   // '^'
         for (c in label) {
