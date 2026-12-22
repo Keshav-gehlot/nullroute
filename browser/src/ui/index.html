@@ -15,31 +15,141 @@
     <button type="button" id="back" class="icon" title="Back (Alt+Left)" aria-label="Back">&#8592;</button>
     <button type="button" id="forward" class="icon" title="Forward (Alt+Right)" aria-label="Forward">&#8594;</button>
     <button type="button" id="reload" class="icon" title="Reload (Ctrl+R)" aria-label="Reload">&#8635;</button>
-    <input id="address" type="text" spellcheck="false" placeholder="Search DuckDuckGo or enter an address" aria-label="Address and search bar">
-    <span id="blocked" role="status" title="Requests blocked on this page" aria-label="0 requests blocked">0</span>
+    <div id="omnibox">
+      <span id="security-badge" title="Connection status" aria-hidden="true">&#128274;</span>
+      <input id="address" type="text" spellcheck="false" placeholder="Search or enter an address" aria-label="Address and search bar">
+      <button type="button" id="bookmark-btn" class="omni-btn" title="Bookmark page (Ctrl+D)" aria-label="Toggle bookmark" aria-pressed="false">&#9734;</button>
+    </div>
+    <button type="button" id="shields-btn" class="shield-pill" title="Site shields" aria-label="Site shields" aria-pressed="false">
+      <span class="shield-dot"></span>
+      <span id="blocked" role="status">0</span>
+    </button>
+    <button type="button" id="downloads-btn" class="icon" title="Downloads" aria-label="Downloads" hidden>&#8681;</button>
+    <button type="button" id="sync-btn" class="icon" title="Desktop ↔ Android Sync (Ctrl+Shift+S)" aria-label="Sync" aria-pressed="false">&#8644;</button>
     <button type="button" id="history-btn" class="icon" title="History (Ctrl+H)" aria-label="History" aria-pressed="false">&#9776;</button>
-    <button type="button" id="shields-btn" class="icon" title="Site shields" aria-label="Site shields" aria-pressed="false">&#9673;</button>
     <button type="button" id="settings-btn" class="icon" title="Privacy settings" aria-label="Privacy settings" aria-pressed="false">&#9881;</button>
   </form>
-  <section id="history" hidden aria-label="History">
+  <nav id="bookmarks-bar" hidden aria-label="Bookmarks bar"></nav>
+  <div id="find-bar" hidden role="search" aria-label="Find in page">
+    <input id="find-q" type="search" placeholder="Find in page…" aria-label="Find in page">
+    <span id="find-count"></span>
+    <button type="button" id="find-prev" class="icon small" title="Previous match (Shift+Enter)" aria-label="Previous">&#8593;</button>
+    <button type="button" id="find-next" class="icon small" title="Next match (Enter)" aria-label="Next">&#8595;</button>
+    <button type="button" id="find-close" class="icon small" title="Close (Esc)" aria-label="Close find bar">&#215;</button>
+  </div>
+
+  <!-- Built-in New Tab page (shown whenever active tab is about:blank) -->
+  <main id="newtab" aria-label="New tab">
+    <div class="nt-inner">
+      <div class="nt-hero">
+        <div class="nt-logo" aria-hidden="true">&#128737;</div>
+        <div>
+          <h1>NullRoute</h1>
+          <p>Zero-telemetry browser · uBO &amp; Brave shields · YouTube defense · LAN sync</p>
+        </div>
+      </div>
+      <form id="nt-search-form" autocomplete="off">
+        <input id="nt-search" type="text" placeholder="Search privately or enter a URL…" aria-label="New tab search">
+        <button type="submit">Go</button>
+      </form>
+      <div id="nt-chips" class="nt-chips"></div>
+      <section id="nt-bookmarks-wrap" hidden>
+        <h2>Bookmarks</h2>
+        <div id="nt-bookmarks" class="nt-grid"></div>
+      </section>
+      <div id="nt-footer">
+        <span id="nt-sync-pill" class="nt-pill">LAN Sync: Ready</span>
+        <span class="nt-pill accent">HTTPS-Only · Query Stripper · Farbling</span>
+      </div>
+    </div>
+  </main>
+
+  <section id="history" class="panel full-panel" hidden aria-label="History">
     <header>
       <h1>History</h1>
       <input id="history-q" type="search" placeholder="Search history" aria-label="Search history">
-      <button id="history-clear" type="button">Clear history</button>
+      <button id="history-clear" type="button" class="btn-outline">Clear history</button>
+      <button type="button" class="icon small panel-close" data-close aria-label="Close history">&#215;</button>
     </header>
     <ol id="history-list"></ol>
     <p id="history-empty" hidden>No history yet.</p>
   </section>
-  <section id="shields-panel" hidden aria-label="Site shields">
-    <header><h1>Site shields</h1><span id="shields-site"></span></header>
-    <div id="shield-controls"></div>
-    <p>Changes apply to this site and its subdomains. Reloads the current page.</p>
+
+  <section id="shields-panel" class="panel pop-panel" hidden aria-label="Site shields">
+    <header>
+      <div>
+        <h1>NullRoute Shields</h1>
+        <span id="shields-site"></span>
+      </div>
+      <button type="button" class="icon small panel-close" data-close aria-label="Close shields">&#215;</button>
+    </header>
+    <div id="shields-stats" class="stats-row"></div>
+    <div id="shield-controls" class="control-list"></div>
+    <p class="hint">Inspired by Brave Shields &amp; Firefox ETP. Changes apply to this site and reload immediately.</p>
   </section>
-  <section id="settings-panel" hidden aria-label="Privacy settings">
-    <header><h1>Privacy settings</h1></header>
-    <div id="settings-controls"></div>
-    <p>Third-party cookies are always blocked. Clearing on exit removes this profile's site data and cache.</p>
+
+  <section id="settings-panel" class="panel pop-panel" hidden aria-label="Privacy settings">
+    <header>
+      <h1>Privacy &amp; Features</h1>
+      <button type="button" class="icon small panel-close" data-close aria-label="Close settings">&#215;</button>
+    </header>
+    <div id="settings-controls" class="control-list"></div>
+    <p class="hint">Third-party cookies are always blocked. Strict cross-site referrer trimming is tied to Tracking Param Stripping.</p>
   </section>
+
+  <section id="sync-panel" class="panel pop-panel" hidden aria-label="Desktop and Android Sync">
+    <header>
+      <div>
+        <h1>Desktop &#8644; Android Sync</h1>
+        <span id="sync-state-label">Stopped</span>
+      </div>
+      <button type="button" class="icon small panel-close" data-close aria-label="Close sync">&#215;</button>
+    </header>
+    <div class="sync-box">
+      <label>LAN Endpoint
+        <div class="copy-row">
+          <code id="sync-url">—</code>
+          <button type="button" id="sync-copy-url" class="btn-chip">Copy</button>
+        </div>
+      </label>
+      <label>Pairing Token (HMAC-SHA256)
+        <div class="copy-row">
+          <code id="sync-token">—</code>
+          <button type="button" id="sync-copy-token" class="btn-chip">Copy</button>
+        </div>
+      </label>
+      <div class="btn-row">
+        <button type="button" id="sync-toggle" class="btn-primary">Start LAN Sync</button>
+        <button type="button" id="sync-regen" class="btn-outline">New Token</button>
+      </div>
+      <p id="sync-meta" class="hint">No sync yet. Start the server, then enter the URL and token in NullRoute Android › Settings › Desktop Sync.</p>
+      <div class="btn-row">
+        <button type="button" id="sync-export" class="btn-outline">Export JSON</button>
+        <button type="button" id="sync-import" class="btn-outline">Import JSON</button>
+      </div>
+    </div>
+    <div id="rules-box">
+      <h2>Synced Domain Rules</h2>
+      <form id="rule-form" class="copy-row" autocomplete="off">
+        <input id="rule-domain" type="text" placeholder="ads.example.com" aria-label="Domain">
+        <select id="rule-kind" aria-label="Rule action">
+          <option value="block">Block</option>
+          <option value="allow">Allow</option>
+        </select>
+        <button type="submit" class="btn-chip">Add</button>
+      </form>
+      <ul id="rules-list"></ul>
+    </div>
+  </section>
+
+  <section id="downloads-panel" class="panel pop-panel" hidden aria-label="Downloads">
+    <header>
+      <h1>Downloads</h1>
+      <button type="button" class="icon small panel-close" data-close aria-label="Close downloads">&#215;</button>
+    </header>
+    <div id="downloads-list"></div>
+  </section>
+
   <script src="ui.js"></script>
 </body>
 </html>

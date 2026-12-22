@@ -1,63 +1,186 @@
 'use strict';
-// NullRoute Browser — Electron main process: window, tabs, navigation, history.
+// NullRoute Browser — Electron main process: window, tabs, shields, YouTube defense,
+// bookmarks, find-in-page, downloads, HTTPS-Only, tracking-param stripping, and LAN sync.
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
-const { app, BrowserWindow, WebContentsView, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, ipcMain, session, shell, dialog, clipboard } = require('electron');
 const { toUrl, isNavigable } = require('./lib/omnibox');
 const { History } = require('./lib/history');
+const { Bookmarks } = require('./lib/bookmarks');
+const { UserRules } = require('./lib/user-rules');
 const { Blocker, siteOf } = require('./lib/blocker');
 const { Uncloaker, loadTargets } = require('./lib/cname');
 const { PageFilters, buildPreload } = require('./lib/filters');
 const { SiteShields } = require('./lib/site-shields');
 const { Settings } = require('./lib/settings');
+const { stripTrackingParams, upgradeToHttps } = require('./lib/privacy-params');
+const { SyncServer, SCHEMA, DEFAULT_PORT, generateToken, mergeSyncPayload } = require('./lib/sync');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
 const APP_RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
 const RULES_DIR = process.env.NULLROUTE_RULES || path.join(APP_RESOURCES, 'dist', 'chrome');
-// CNAME-uncloaking targets, written by `make lists` next to the DNS lists.
 const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(APP_RESOURCES, 'dist', 'dns', 'cname_targets.txt');
-// Testing only: a JSON file { host: cnameTarget } used instead of DNS.
 const CNAME_FIXTURE = process.env.NULLROUTE_CNAME_FIXTURE;
 
-// Tests point the profile at a temp directory so runs never share state.
 if (process.env.NULLROUTE_PROFILE) app.setPath('userData', process.env.NULLROUTE_PROFILE);
 app.commandLine.appendSwitch('disable-third-party-cookies');
 
-const CHROME_HEIGHT = 80; // tab strip + toolbar, must match ui.css
+const BASE_CHROME_HEIGHT = 82; // #strip (38) + #toolbar (44), must match ui.css
+const BOOKMARKS_BAR_HEIGHT = 30;
+const FIND_BAR_HEIGHT = 40;
 const HOME = 'about:blank';
 
 let win;
 let history;
+let bookmarks;
+let userRules;
+let syncServer;
+let syncConfigFile;
+let syncConfig = { token: '', port: DEFAULT_PORT, lastSyncAt: 0, lastPeer: null };
 const tabs = new Map(); // id -> WebContentsView
 let order = [];
 let activeId = null;
 let nextId = 1;
 let panelOpen = false;
+let bookmarksBarOpen = false;
+let findOpen = false;
 let blocker;
 let uncloaker;
 let pageFilters;
 let shields;
 let settings;
-const byWc = new Map(); // webContents id -> { tab id, blocked count, top URL, allowAll }
+const byWc = new Map(); // webContents id -> { id, blocked, upgraded, stripped, top, topSite, allowAll, failed }
+const httpsUpgradedHosts = new Set(); // hosts we attempted to upgrade from http -> https
+const httpsFallbackHosts = new Set(); // hosts that failed HTTPS and fell back to http for this session
+const downloads = new Map(); // id -> { id, filename, state, receivedBytes, totalBytes, savePath }
+let downloadSeq = 1;
+
+function hostOfUrl(url) {
+  try { return new URL(url || '').hostname.toLowerCase(); } catch { return ''; }
+}
+
+function isNewTabUrl(url) {
+  return !url || url === HOME;
+}
+
+function chromeHeight() {
+  return BASE_CHROME_HEIGHT + (bookmarksBarOpen ? BOOKMARKS_BAR_HEIGHT : 0) + (findOpen ? FIND_BAR_HEIGHT : 0);
+}
+
+function loadSyncConfig() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(syncConfigFile, 'utf8'));
+    if (raw && typeof raw === 'object') {
+      syncConfig = {
+        token: typeof raw.token === 'string' && raw.token.length >= 16 ? raw.token : generateToken(),
+        port: Number.isInteger(raw.port) && raw.port > 1024 && raw.port < 65535 ? raw.port : DEFAULT_PORT,
+        lastSyncAt: Number(raw.lastSyncAt) || 0,
+        lastPeer: raw.lastPeer || null,
+      };
+      return;
+    }
+  } catch { /* create fresh */ }
+  syncConfig = { token: generateToken(), port: DEFAULT_PORT, lastSyncAt: 0, lastPeer: null };
+  saveSyncConfig();
+}
+
+function saveSyncConfig() {
+  try {
+    fs.mkdirSync(path.dirname(syncConfigFile), { recursive: true });
+    fs.writeFileSync(syncConfigFile, JSON.stringify(syncConfig, null, 2));
+  } catch { /* retain in memory */ }
+}
+
+function buildSyncPayload() {
+  const s = settings.get();
+  return {
+    schema: SCHEMA,
+    updatedAt: Date.now(),
+    deviceName: `${os.hostname()} (Desktop)`,
+    userBlocked: userRules.get().blocked,
+    userAllowed: userRules.get().allowed,
+    bookmarks: bookmarks.allWithTombstones(),
+    siteShields: { ...shields.overrides },
+    settings: {
+      farbling: s.farbling,
+      httpsOnly: s.httpsOnly,
+      stripTrackingParams: s.stripTrackingParams,
+      youtubeShield: s.youtubeShield,
+    },
+  };
+}
+
+function applySyncPayload(merged) {
+  userRules.replace(merged.userBlocked || [], merged.userAllowed || []);
+  bookmarks.merge(merged.bookmarks || []);
+  if (merged.siteShields && typeof merged.siteShields === 'object') {
+    for (const [site, flags] of Object.entries(merged.siteShields)) {
+      if (!flags || typeof flags !== 'object') continue;
+      for (const [key, value] of Object.entries(flags)) {
+        try { shields.set(site, key, value); } catch { /* ignore unknown key */ }
+      }
+    }
+  }
+  for (const key of ['farbling', 'httpsOnly', 'stripTrackingParams', 'youtubeShield']) {
+    if (typeof merged.settings?.[key] === 'boolean') {
+      try { settings.set(key, merged.settings[key]); } catch { /* ignore */ }
+    }
+  }
+  syncConfig.lastSyncAt = Date.now();
+  if (merged.deviceName && !merged.deviceName.includes('(Desktop)')) syncConfig.lastPeer = String(merged.deviceName).slice(0, 64);
+  saveSyncConfig();
+  pushBookmarks();
+  pushSyncStatus();
+  pushState();
+}
 
 function tabState() {
   return order.map((id) => {
     const wc = tabs.get(id).webContents;
+    const url = wc.getURL() || HOME;
+    const meta = byWc.get(wc.id);
+    const host = hostOfUrl(url);
     return {
       id,
-      title: (wc.getURL() || HOME) === HOME ? 'New tab' : wc.getTitle() || wc.getURL(),
-      url: wc.getURL(),
+      title: isNewTabUrl(url) ? 'New tab' : wc.getTitle() || url,
+      url,
+      host,
       loading: wc.isLoading(),
       canBack: wc.navigationHistory.canGoBack(),
       canForward: wc.navigationHistory.canGoForward(),
       active: id === activeId,
-      blocked: byWc.get(wc.id)?.blocked || 0,
-      shields: (() => { try { return shields?.forHost(new URL(wc.getURL()).hostname) || null; } catch { return null; } })(),
+      blocked: meta?.blocked || 0,
+      upgraded: meta?.upgraded || 0,
+      stripped: meta?.stripped || 0,
+      failed: meta?.failed || null,
+      bookmarked: !isNewTabUrl(url) && bookmarks ? bookmarks.has(url) : false,
+      shields: host && shields ? shields.forHost(host) : null,
+      secure: url.startsWith('https://'),
     };
   });
 }
 
 function pushState() {
   if (win && !win.isDestroyed()) win.webContents.send('tabs', tabState());
+}
+
+function pushBookmarks() {
+  if (win && !win.isDestroyed() && bookmarks) win.webContents.send('bookmarks', bookmarks.list());
+}
+
+function pushDownloads() {
+  if (win && !win.isDestroyed()) win.webContents.send('downloads', [...downloads.values()].slice(-8).reverse());
+}
+
+function pushSyncStatus() {
+  if (win && !win.isDestroyed() && syncServer) {
+    win.webContents.send('sync-status', {
+      ...syncServer.status(),
+      lastSyncAt: syncServer.lastSyncAt || syncConfig.lastSyncAt,
+      lastPeer: syncServer.lastPeer || syncConfig.lastPeer,
+    });
+  }
 }
 
 let statePushQueued = false;
@@ -68,11 +191,14 @@ function pushStateSoon() {
 }
 
 function layout() {
-  if (!win) return;
+  if (!win || win.isDestroyed()) return;
   const [w, h] = win.getContentSize();
+  const top = chromeHeight();
   for (const [id, view] of tabs) {
-    view.setBounds({ x: 0, y: CHROME_HEIGHT, width: w, height: Math.max(0, h - CHROME_HEIGHT) });
-    view.setVisible(id === activeId && !panelOpen);
+    const url = view.webContents.getURL() || HOME;
+    const hideForNewTab = isNewTabUrl(url) && !view.webContents.isLoading();
+    view.setBounds({ x: 0, y: top, width: w, height: Math.max(0, h - top) });
+    view.setVisible(id === activeId && !panelOpen && !hideForNewTab);
   }
 }
 
@@ -83,11 +209,10 @@ function createTab(url = HOME, activate = true) {
   const id = nextId++;
   const wc = view.webContents;
   tabs.set(id, view);
-  byWc.set(wc.id, { id, blocked: 0, top: '', topSite: '', allowAll: false });
+  byWc.set(wc.id, { id, blocked: 0, upgraded: 0, stripped: 0, top: '', topSite: '', allowAll: false, failed: null });
   order.push(id);
   win.contentView.addChildView(view);
 
-  // Pop-ups open as new tabs; non-web schemes are refused.
   wc.setWindowOpenHandler(({ url: target }) => {
     if (isNavigable(target)) createTab(target);
     return { action: 'deny' };
@@ -96,14 +221,47 @@ function createTab(url = HOME, activate = true) {
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
   wc.on('before-input-event', (e, input) => { if (shortcut(input)) e.preventDefault(); });
-  wc.on('did-navigate', (_e, u) => history.add(u, wc.getTitle()));
-  wc.on('did-navigate-in-page', (_e, u, isMainFrame) => { if (isMainFrame) history.add(u, wc.getTitle()); });
+  wc.on('did-navigate', (_e, u) => {
+    const meta = byWc.get(wc.id);
+    if (meta) meta.failed = null;
+    history.add(u, wc.getTitle());
+    layout();
+    pushState();
+  });
+  wc.on('did-navigate-in-page', (_e, u, isMainFrame) => {
+    if (isMainFrame) history.add(u, wc.getTitle());
+    layout();
+    pushState();
+  });
+  wc.on('did-start-loading', () => { layout(); pushState(); });
+  wc.on('did-stop-loading', () => { layout(); pushState(); });
   wc.on('page-title-updated', (_e, title) => { history.setTitle(wc.getURL(), title); pushState(); });
-  for (const ev of ['did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page']) wc.on(ev, pushState);
+  wc.on('found-in-page', (_e, result) => {
+    if (win && !win.isDestroyed() && id === activeId) {
+      win.webContents.send('find-result', {
+        activeMatchOrdinal: result.activeMatchOrdinal,
+        matches: result.matches,
+      });
+    }
+  });
+  wc.on('did-fail-load', (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return; // -3 = aborted (normal during redirects)
+    const host = hostOfUrl(validatedURL);
+    // Firefox-style HTTPS-Only fallback: if our automatic upgrade fails TLS/connection, allow HTTP once for this session.
+    if (validatedURL.startsWith('https://') && host && httpsUpgradedHosts.has(host) && !httpsFallbackHosts.has(host)) {
+      httpsUpgradedHosts.delete(host);
+      httpsFallbackHosts.add(host);
+      wc.loadURL(validatedURL.replace(/^https:/i, 'http:')).catch(() => {});
+      return;
+    }
+    const meta = byWc.get(wc.id);
+    if (meta) meta.failed = { code: errorCode, description: errorDescription, url: validatedURL };
+    pushState();
+  });
 
   if (activate) activeId = id;
   layout();
-  wc.loadURL(isNavigable(url) ? url : HOME).catch(() => {}); // load errors show as an error page
+  wc.loadURL(isNavigable(url) ? url : HOME).catch(() => {});
   pushState();
   return id;
 }
@@ -126,13 +284,24 @@ function closeTab(id) {
 function activate(id) {
   if (!tabs.has(id)) return;
   activeId = id;
+  if (findOpen) active()?.stopFindInPage('clearSelection');
   layout();
   pushState();
 }
 
 const active = () => tabs.get(activeId)?.webContents;
 
-// Keyboard shortcuts work whether the toolbar or the page has focus.
+function toggleBookmarkActive() {
+  const wc = active();
+  if (!wc) return false;
+  const url = wc.getURL();
+  if (isNewTabUrl(url)) return false;
+  const added = bookmarks.toggle(url, wc.getTitle() || url);
+  pushBookmarks();
+  pushState();
+  return added;
+}
+
 function shortcut(input) {
   if (input.type !== 'keyDown') return false;
   const mod = input.control || input.meta;
@@ -141,6 +310,10 @@ function shortcut(input) {
   if (mod && k === 'w') { closeTab(activeId); return true; }
   if (mod && k === 'l') { win.webContents.focus(); win.webContents.send('focus-address'); return true; }
   if (mod && k === 'h') { win.webContents.send('toggle-history'); return true; }
+  if (mod && k === 'f') { win.webContents.focus(); win.webContents.send('toggle-find'); return true; }
+  if (mod && k === 'd') { toggleBookmarkActive(); return true; }
+  if (mod && input.shift && k === 'b') { bookmarksBarOpen = !bookmarksBarOpen; win.webContents.send('bookmarks-bar', bookmarksBarOpen); layout(); return true; }
+  if (mod && input.shift && k === 's') { win.webContents.send('toggle-sync'); return true; }
   if ((mod && k === 'r') || input.key === 'F5') { active()?.reload(); return true; }
   if (input.alt && input.key === 'ArrowLeft') { active()?.navigationHistory.goBack(); return true; }
   if (input.alt && input.key === 'ArrowRight') { active()?.navigationHistory.goForward(); return true; }
@@ -152,7 +325,6 @@ function shortcut(input) {
   return false;
 }
 
-// Only the browser's own UI may call these.
 function handle(channel, fn) {
   ipcMain.handle(channel, (event, ...args) => {
     if (!win || event.sender !== win.webContents) throw new Error('forbidden');
@@ -160,14 +332,22 @@ function handle(channel, fn) {
   });
 }
 
-handle('tab:new', (url) => createTab(url ? toUrl(url) || HOME : HOME));
+handle('tab:new', (url) => createTab(url ? toUrl(url, (q) => settings.searchUrl(q)) || HOME : HOME));
 handle('tab:close', (id) => closeTab(id));
 handle('tab:activate', (id) => activate(id));
 handle('tabs:get', () => tabState());
 handle('nav:go', (input) => {
-  const url = toUrl(input, (q) => settings.searchUrl(q));
+  let url = toUrl(input, (q) => settings.searchUrl(q));
   if (!url) return false;
-  active()?.loadURL(url).catch(() => {});
+  if (settings.get().stripTrackingParams) url = stripTrackingParams(url);
+  if (panelOpen) { panelOpen = false; }
+  const wc = active();
+  if (wc) {
+    const meta = byWc.get(wc.id);
+    if (meta) meta.failed = null;
+    wc.loadURL(url).catch(() => {});
+  }
+  layout();
   return url;
 });
 handle('nav:back', () => active()?.navigationHistory.goBack());
@@ -176,10 +356,37 @@ handle('nav:reload', () => active()?.reload());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
-handle('shields:get', () => { try { return shields.forHost(new URL(active()?.getURL() || '').hostname); } catch { return null; } });
+handle('bookmarks:list', () => bookmarks.list());
+handle('bookmarks:toggle', (url, title) => {
+  if (!url) return toggleBookmarkActive();
+  const added = bookmarks.toggle(url, title || url);
+  pushBookmarks();
+  pushState();
+  return added;
+});
+handle('ui:bookmarks-bar', (open) => { bookmarksBarOpen = !!open; layout(); return bookmarksBarOpen; });
+handle('ui:find-bar', (open) => {
+  findOpen = !!open;
+  if (!findOpen) active()?.stopFindInPage('clearSelection');
+  layout();
+  return findOpen;
+});
+handle('find:start', (query, options = {}) => {
+  const q = String(query || '');
+  if (!q) { active()?.stopFindInPage('clearSelection'); return false; }
+  active()?.findInPage(q, { forward: options.forward !== false, findNext: !!options.findNext });
+  return true;
+});
+handle('find:stop', () => { active()?.stopFindInPage('clearSelection'); return true; });
+handle('downloads:show', (savePath) => { if (savePath && fs.existsSync(savePath)) shell.showItemInFolder(savePath); });
+handle('shields:get', () => {
+  const host = hostOfUrl(active()?.getURL());
+  if (!host) return null;
+  const meta = byWc.get(active()?.id);
+  return { ...shields.forHost(host), blocked: meta?.blocked || 0, upgraded: meta?.upgraded || 0, stripped: meta?.stripped || 0 };
+});
 handle('shields:set', (site, key, value) => {
   const result = shields.set(site, key, value);
-  // Reload applies cosmetic/scriptlet changes at document start.
   active()?.reload();
   pushState();
   return result;
@@ -187,97 +394,248 @@ handle('shields:set', (site, key, value) => {
 handle('settings:get', () => settings.get());
 handle('settings:set', (key, value) => {
   const next = settings.set(key, value);
-  if (key === 'farbling') active()?.reload();
+  if (key === 'farbling' || key === 'youtubeShield') active()?.reload();
+  pushState();
   return next;
 });
+handle('rules:get', () => userRules.get());
+handle('rules:set', (domain, kind) => {
+  const next = userRules.setRule(domain, kind);
+  pushState();
+  return next;
+});
+handle('sync:status', () => ({
+  ...syncServer.status(),
+  lastSyncAt: syncServer.lastSyncAt || syncConfig.lastSyncAt,
+  lastPeer: syncServer.lastPeer || syncConfig.lastPeer,
+}));
+handle('sync:start', async () => {
+  try {
+    const st = await syncServer.start();
+    pushSyncStatus();
+    return st;
+  } catch (err) {
+    return { ...syncServer.status(), error: err.message };
+  }
+});
+handle('sync:stop', async () => {
+  const st = await syncServer.stop();
+  pushSyncStatus();
+  return st;
+});
+handle('sync:regen', () => {
+  const st = syncServer.regenerateToken();
+  syncConfig.token = st.token;
+  saveSyncConfig();
+  pushSyncStatus();
+  return st;
+});
+handle('sync:copy', (text) => { clipboard.writeText(String(text || '')); return true; });
+handle('sync:export', async () => {
+  const res = await dialog.showSaveDialog(win, {
+    title: 'Export NullRoute Sync Snapshot',
+    defaultPath: 'nullroute-sync.json',
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (res.canceled || !res.filePath) return { ok: false, canceled: true };
+  fs.writeFileSync(res.filePath, JSON.stringify(buildSyncPayload(), null, 2));
+  return { ok: true, filePath: res.filePath };
+});
+handle('sync:import', async () => {
+  const res = await dialog.showOpenDialog(win, {
+    title: 'Import NullRoute Sync Snapshot',
+    properties: ['openFile'],
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (res.canceled || !res.filePaths?.[0]) return { ok: false, canceled: true };
+  const remote = JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8'));
+  if (remote?.schema !== SCHEMA) return { ok: false, error: 'Unsupported sync file schema' };
+  const merged = mergeSyncPayload(buildSyncPayload(), remote);
+  applySyncPayload(merged);
+  return { ok: true, bookmarks: merged.bookmarks.filter((b) => !b.deleted).length, rules: merged.userBlocked.length + merged.userAllowed.length };
+});
 handle('blocker:info', () => ({
-  files: blocker?.files || [], rules: blocker?.rules.length || 0, cnameTargets: uncloaker?.size || 0,
-  cosmetic: !!pageFilters?.cosmetic, scriptletSites: Object.keys(pageFilters?.scriptlets.byDomain || {}).length,
+  files: blocker?.files || [],
+  rules: blocker?.rules.length || 0,
+  cnameTargets: uncloaker?.size || 0,
+  cosmetic: !!pageFilters?.cosmetic,
+  scriptletSites: Object.keys(pageFilters?.scriptlets.byDomain || {}).length,
 }));
 handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 
-// Blocks matching requests from tab pages and counts them per tab. The counter
-// resets when the tab starts loading a new top-level page. Click IDs are
-// stripped from page and frame URLs by redirect, and subresources whose host
-// is a CNAME alias of a known tracker are blocked (first lookup per host waits
-// for DNS; results are cached).
 function startBlocking() {
   blocker = Blocker.fromDir(RULES_DIR);
   shields = new SiteShields(path.join(app.getPath('userData'), 'site-shields.json'));
+  userRules = new UserRules(path.join(app.getPath('userData'), 'user-rules.json'));
   if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${RULES_DIR}; run \`make lists\`. Blocking is off.`);
-  const fixture = CNAME_FIXTURE && JSON.parse(require('fs').readFileSync(CNAME_FIXTURE, 'utf8'));
+  const fixture = CNAME_FIXTURE && JSON.parse(fs.readFileSync(CNAME_FIXTURE, 'utf8'));
   uncloaker = new Uncloaker(loadTargets(CNAME_TARGETS), fixture ? async (h) => (fixture[h] ? [fixture[h]] : []) : undefined);
   if (!uncloaker.size) console.warn(`NullRoute: no CNAME targets in ${CNAME_TARGETS}; CNAME uncloaking is off.`);
+
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     const t = byWc.get(details.webContentsId);
-    if (!t) return cb({}); // the browser's own UI, or a closed tab
+    if (!t) return cb({});
+    const curSettings = settings.get();
+    const reqHost = hostOfUrl(details.url);
+
     if (details.resourceType === 'mainFrame') {
-      let site = '';
-      try {
-        const host = new URL(details.url).hostname;
-        site = shields.forHost(host).site;
-        t.topSite = siteOf(host);
-      } catch { t.topSite = ''; /* non-web */ }
-      const siteFlags = shields.forHost(site);
-      if (siteFlags.blocking === false) { t.blocked = 0; t.top = details.url; t.allowAll = true; pushState(); return cb({}); }
+      t.topSite = reqHost ? siteOf(reqHost) : '';
+      const siteFlags = reqHost ? shields.forHost(reqHost) : {};
+      if (siteFlags.blocking === false) {
+        t.blocked = 0; t.upgraded = 0; t.stripped = 0; t.top = details.url; t.allowAll = true;
+        pushState();
+        return cb({});
+      }
+      // Firefox-inspired HTTPS-Only upgrade (skipping LAN/localhost and hosts that failed HTTPS once).
+      if (curSettings.httpsOnly && siteFlags.httpsOnly !== false && reqHost && !httpsFallbackHosts.has(reqHost)) {
+        const upgraded = upgradeToHttps(details.url);
+        if (upgraded !== details.url) {
+          httpsUpgradedHosts.add(reqHost);
+          t.upgraded++;
+          return cb({ redirectURL: upgraded });
+        }
+      }
+      // Built-in query-param tracking stripper (supplements rules_params.json).
+      if (curSettings.stripTrackingParams && siteFlags.stripTrackingParams !== false) {
+        const cleaned = stripTrackingParams(details.url);
+        if (cleaned !== details.url) {
+          t.stripped++;
+          return cb({ redirectURL: cleaned });
+        }
+      }
       const d = blocker.decide({ url: details.url, resourceType: 'mainFrame', method: details.method });
-      if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl }); // comes back here without the click IDs
+      if (d.redirectUrl) { t.stripped++; return cb({ redirectURL: d.redirectUrl }); }
       t.blocked = d.block ? 1 : 0;
       t.top = details.url;
       t.allowAll = d.action === 'allowAllRequests';
       pushState();
       return cb({ cancel: d.block });
     }
+
     if (t.allowAll) return cb({});
-    if (shields.forHost(new URL(t.top || '').hostname).blocking === false) return cb({});
+    const topHost = hostOfUrl(t.top);
+    const topFlags = topHost ? shields.forHost(topHost) : {};
+    if (topFlags.blocking === false) return cb({});
+
+    // Check synced user-defined block/allow rules first.
+    const userDecision = reqHost ? userRules.decide(reqHost) : null;
+    if (userDecision === 'allow') return cb({});
+    if (userDecision === 'block') { t.blocked++; pushStateSoon(); return cb({ cancel: true }); }
+
+    if (details.resourceType === 'subFrame' && curSettings.stripTrackingParams && topFlags.stripTrackingParams !== false) {
+      const cleaned = stripTrackingParams(details.url);
+      if (cleaned !== details.url) { t.stripped++; return cb({ redirectURL: cleaned }); }
+    }
+
     const d = blocker.decide({ url: details.url, resourceType: details.resourceType, initiatorUrl: t.top, method: details.method });
-    if (d.redirectUrl) return cb({ redirectURL: d.redirectUrl });
+    if (d.redirectUrl) { t.stripped++; return cb({ redirectURL: d.redirectUrl }); }
     if (d.block) { t.blocked++; pushStateSoon(); return cb({ cancel: true }); }
-    if (d.action === 'allow') return cb({}); // an explicit allow is not second-guessed by the CNAME chain
-    let host = '';
-    try { host = new URL(details.url).hostname; } catch { /* not a URL */ }
-    // CNAME cloaking is a first-party alias technique. Direct third-party
-    // trackers have already gone through the filter rules, so skip DNS for
-    // their hosts and keep normal subresource loads from waiting on DNS.
-    if (!host || !t.topSite || siteOf(host) !== t.topSite) return cb({});
-    uncloaker.check(host).then((target) => {
+    if (d.action === 'allow') return cb({});
+    if (!reqHost || !t.topSite || siteOf(reqHost) !== t.topSite) return cb({});
+    uncloaker.check(reqHost).then((target) => {
       if (target && byWc.get(details.webContentsId) === t) { t.blocked++; pushStateSoon(); }
       cb({ cancel: !!target });
+    }).catch(() => cb({}));
+  });
+
+  // Strict referrer policy (inspired by Firefox ETP): downgrade cross-site Referer to origin only.
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, cb) => {
+    const requestHeaders = { ...details.requestHeaders };
+    if (settings.get().stripTrackingParams) {
+      const refKey = Object.keys(requestHeaders).find((k) => k.toLowerCase() === 'referer');
+      if (refKey) {
+        const refVal = requestHeaders[refKey];
+        try {
+          const refUrl = new URL(refVal);
+          const reqUrl = new URL(details.url);
+          if (refUrl.protocol === 'https:' && reqUrl.protocol === 'http:') {
+            delete requestHeaders[refKey];
+          } else if (siteOf(refUrl.hostname) !== siteOf(reqUrl.hostname)) {
+            requestHeaders[refKey] = `${refUrl.origin}/`;
+          }
+        } catch { /* keep header */ }
+      }
+    }
+    cb({ requestHeaders });
+  });
+
+  // Track downloads and push compact progress toast to toolbar UI.
+  session.defaultSession.on('will-download', (_event, item) => {
+    const id = downloadSeq++;
+    const entry = {
+      id,
+      filename: item.getFilename(),
+      state: 'progressing',
+      receivedBytes: 0,
+      totalBytes: item.getTotalBytes(),
+      savePath: '',
+    };
+    downloads.set(id, entry);
+    pushDownloads();
+    item.on('updated', (_e, state) => {
+      entry.state = state;
+      entry.receivedBytes = item.getReceivedBytes();
+      entry.totalBytes = item.getTotalBytes();
+      entry.savePath = item.getSavePath();
+      pushDownloads();
+    });
+    item.once('done', (_e, state) => {
+      entry.state = state;
+      entry.receivedBytes = item.getReceivedBytes();
+      entry.totalBytes = item.getTotalBytes();
+      entry.savePath = item.getSavePath();
+      pushDownloads();
     });
   });
 }
 
-// Cosmetic CSS and scriptlets: a preload in every web frame of a tab asks for
-// its own frame's filters (synchronously, so they apply before page scripts).
 async function startPageFilters() {
   pageFilters = await PageFilters.fromDir(RULES_DIR);
   if (!pageFilters.cosmetic) console.warn(`NullRoute: no cosmetic.json in ${RULES_DIR}; element hiding is off.`);
   const file = path.join(app.getPath('userData'), 'page-preload.js');
-  require('fs').writeFileSync(file, buildPreload());
+  fs.writeFileSync(file, buildPreload());
   session.defaultSession.registerPreloadScript({ type: 'frame', filePath: file, matches: ['http://*/*', 'https://*/*'] });
   ipcMain.on('page:filters', (event) => {
-    // Only tab pages get filters, and only for the frame that asks.
-    const f = byWc.has(event.sender.id) && event.senderFrame ? pageFilters.forUrl(event.senderFrame.url) : null;
+    const frameUrl = event.senderFrame?.url || '';
+    const f = byWc.has(event.sender.id) && frameUrl ? pageFilters.forUrl(frameUrl) : null;
     if (!f) { event.returnValue = null; return; }
-    const host = new URL(event.senderFrame.url).hostname;
+    const host = hostOfUrl(frameUrl);
+    if (!host) { event.returnValue = null; return; }
     const flags = shields.forHost(host);
+    const cur = settings.get();
+    if (flags.blocking === false) {
+      event.returnValue = { css: '', scriptlets: null, youtubeShield: false, fingerprinting: false };
+      return;
+    }
     if (flags.cosmetic === false) f.css = '';
     if (flags.scriptlets === false) f.scriptlets = null;
-    f.fingerprinting = settings.get().farbling && flags.fingerprinting !== false;
+    f.youtubeShield = !!(f.youtubeShield && cur.youtubeShield && flags.youtubeShield !== false && flags.scriptlets !== false);
+    f.fingerprinting = !!(cur.farbling && flags.fingerprinting !== false);
     event.returnValue = f;
   });
 }
 
 app.whenReady().then(async () => {
-  settings = new Settings(path.join(app.getPath('userData'), 'settings.json'));
+  const userData = app.getPath('userData');
+  settings = new Settings(path.join(userData, 'settings.json'));
+  history = new History(path.join(userData, 'history.json'));
+  bookmarks = new Bookmarks(path.join(userData, 'bookmarks.json'));
+  syncConfigFile = path.join(userData, 'sync-config.json');
+  loadSyncConfig();
   startBlocking();
   await startPageFilters();
-  history = new History(path.join(app.getPath('userData'), 'history.json'));
+  syncServer = new SyncServer({
+    token: syncConfig.token,
+    port: syncConfig.port,
+    getLocalPayload: buildSyncPayload,
+    applyMerged: applySyncPayload,
+  });
+
   win = new BrowserWindow({
-    width: 1280,
-    height: 820,
+    width: 1320,
+    height: 860,
     title: 'NullRoute Browser',
-    backgroundColor: '#15171c',
+    backgroundColor: '#0c0f16',
     webPreferences: {
       preload: path.join(__dirname, 'ui', 'preload.js'),
       contextIsolation: true,
@@ -286,7 +644,6 @@ app.whenReady().then(async () => {
     },
   });
   win.webContents.on('before-input-event', (e, input) => { if (shortcut(input)) e.preventDefault(); });
-  // The UI never navigates; anything it tries to open goes to the system browser only if it is a web link.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.on('resize', layout);
@@ -295,15 +652,19 @@ app.whenReady().then(async () => {
   win.webContents.once('did-finish-load', () => {
     const start = process.argv.slice(1).find((a) => /^https?:\/\//.test(a));
     createTab(start || HOME);
+    pushBookmarks();
+    pushSyncStatus();
   });
 });
 
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  syncServer?.stop().catch(() => {});
+  app.quit();
+});
+
 let clearedBeforeQuit = false;
 app.on('before-quit', (event) => {
   if (!settings?.get().clearOnExit || clearedBeforeQuit) return;
-  // Electron does not wait for async before-quit listeners. Cancel once, clear,
-  // then quit again so the setting actually finishes before the app exits.
   event.preventDefault();
   Promise.all([
     session.defaultSession.clearStorageData({ storages: ['cookies', 'filesystem', 'indexdb', 'localstorage', 'shadercache', 'websql', 'serviceworkers', 'cachestorage'] }),
@@ -312,4 +673,4 @@ app.on('before-quit', (event) => {
     .finally(() => { clearedBeforeQuit = true; app.quit(); });
 });
 
-module.exports = { tabState }; // for tests via electronApp.evaluate
+module.exports = { tabState };

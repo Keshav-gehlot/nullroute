@@ -7,7 +7,10 @@ const path = require('node:path');
 const { Settings, clean } = require('../src/lib/settings');
 
 test('settings use safe defaults and ignore malformed values', () => {
-  assert.deepEqual(clean({ searchEngine: 'file', farbling: 'no', clearOnExit: 1 }), { searchEngine: 'duckduckgo', farbling: true, clearOnExit: false });
+  assert.deepEqual(
+    clean({ searchEngine: 'file', farbling: 'no', clearOnExit: 1, httpsOnly: 'yes', stripTrackingParams: 0, youtubeShield: null }),
+    { searchEngine: 'duckduckgo', farbling: true, clearOnExit: false, httpsOnly: true, stripTrackingParams: true, youtubeShield: true },
+  );
 });
 
 test('preferences persist and drive the selected search URL', () => {
@@ -17,8 +20,19 @@ test('preferences persist and drive the selected search URL', () => {
   s.set('searchEngine', 'brave');
   s.set('farbling', false);
   s.set('clearOnExit', true);
+  s.set('httpsOnly', false);
+  s.set('stripTrackingParams', false);
+  s.set('youtubeShield', false);
   assert.equal(s.searchUrl('hello world'), 'https://search.brave.com/search?q=hello%20world');
-  assert.deepEqual(new Settings(file).get(), { searchEngine: 'brave', farbling: false, clearOnExit: true, thirdPartyCookies: true });
+  assert.deepEqual(new Settings(file).get(), {
+    searchEngine: 'brave',
+    farbling: false,
+    clearOnExit: true,
+    httpsOnly: false,
+    stripTrackingParams: false,
+    youtubeShield: false,
+    thirdPartyCookies: true,
+  });
 });
 
 test('third-party cookies cannot be turned off and invalid settings are rejected', () => {

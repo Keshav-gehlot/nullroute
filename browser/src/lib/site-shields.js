@@ -3,7 +3,7 @@
 // siteOverrides, while keeping browser-only switches explicit.
 const fs = require('fs');
 
-const KEYS = ['blocking', 'cosmetic', 'scriptlets', 'fingerprinting'];
+const KEYS = ['blocking', 'cosmetic', 'scriptlets', 'fingerprinting', 'youtubeShield', 'httpsOnly', 'stripTrackingParams'];
 function validSite(site) {
   return typeof site === 'string' && /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/.test(site) && !/^[\d.]+$/.test(site);
 }

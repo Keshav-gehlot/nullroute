@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
-    "test:unit": "node --test tests/omnibox.test.js tests/history.test.js tests/blocker.test.js tests/privacy.test.js tests/filters.test.js tests/settings.test.js",
+    "test:unit": "node --test tests/omnibox.test.js tests/history.test.js tests/blocker.test.js tests/privacy.test.js tests/filters.test.js tests/settings.test.js tests/site-shields.test.js tests/sync.test.js",
     "build:lists": "python -X utf8 -c \"import sys; sys.path.insert(0, '../compiler'); from nullroute_compiler.cli import main; main()\" --out ../dist --cache ../compiler/.cache",
     "package:win": "npm run build:lists && electron-builder --win nsis portable",
     "package:linux": "npm run build:lists && electron-builder --linux AppImage deb"
@@ -30,7 +30,8 @@
         "filter": [
           "lib/**",
           "scriptlets/library.js",
-          "shields/farble.js"
+          "shields/farble.js",
+          "shields/youtube-shield.js"
         ]
       },
       {

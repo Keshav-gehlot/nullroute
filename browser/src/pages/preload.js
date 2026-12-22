@@ -5,10 +5,11 @@
 // runs the uBO-compatible scriptlets in the page's world before page scripts.
 // At start-up main.js appends the extension's scriptlet library and farbling
 // implementation; both functions run in the page world only when enabled.
-/* global __nullrouteScriptlets, __nullrouteFarble */
+/* global __nullrouteScriptlets, __nullrouteFarble, __nullrouteYtShield */
 const { ipcRenderer, webFrame, contextBridge } = require('electron');
 
 const f = ipcRenderer.sendSync('page:filters');
 if (f && f.css) webFrame.insertCSS(f.css, { cssOrigin: 'user' });
 if (f && f.scriptlets) contextBridge.executeInMainWorld({ func: __nullrouteScriptlets, args: [f.scriptlets] });
+if (f && f.youtubeShield) contextBridge.executeInMainWorld({ func: __nullrouteYtShield });
 if (f && f.fingerprinting) contextBridge.executeInMainWorld({ func: __nullrouteFarble });

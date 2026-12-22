@@ -227,26 +227,52 @@ function __nullrouteScriptlets(DATA) {
         for (const path of prunePaths) deletePath(obj, path);
         return obj;
       };
-      const wrap = (response) => {
+      const wrap = (response, requestUrl = '') => {
         if (!(response instanceof Response)) return response;
-        const url = response.url || '';
-        if (urlMatches && !urlMatches.test(url)) return response;
-        const originalJson = response.json.bind(response);
-        const originalText = response.text.bind(response);
-        const originalClone = response.clone.bind(response);
+        const url = response.url || requestUrl || '';
+        if (urlMatches) {
+          urlMatches.lastIndex = 0;
+          if (!urlMatches.test(url)) return response;
+        }
+        const originalJson = typeof response.json === 'function' ? response.json.bind(response) : null;
+        const originalText = typeof response.text === 'function' ? response.text.bind(response) : null;
+        const originalArrayBuffer = typeof response.arrayBuffer === 'function' ? response.arrayBuffer.bind(response) : null;
+        const originalClone = typeof response.clone === 'function' ? response.clone.bind(response) : null;
         try {
-          Object.defineProperty(response, 'json', { configurable: true, value: () => originalJson().then(prune) });
-          Object.defineProperty(response, 'text', { configurable: true, value: () => originalText().then((text) => {
-            try { return JSON.stringify(prune(JSON.parse(text))); } catch { return text; }
-          }) });
-          Object.defineProperty(response, 'clone', { configurable: true, value: () => wrap(originalClone()) });
+          if (originalJson) {
+            Object.defineProperty(response, 'json', { configurable: true, value: () => originalJson().then(prune) });
+          }
+          if (originalText) {
+            Object.defineProperty(response, 'text', { configurable: true, value: () => originalText().then((text) => {
+              try { return JSON.stringify(prune(JSON.parse(text))); } catch { return text; }
+            }) });
+          }
+          if (originalArrayBuffer) {
+            Object.defineProperty(response, 'arrayBuffer', { configurable: true, value: () => originalArrayBuffer().then((buf) => {
+              try {
+                const text = new TextDecoder().decode(buf);
+                const pruned = JSON.stringify(prune(JSON.parse(text)));
+                return new TextEncoder().encode(pruned).buffer;
+              } catch {
+                return buf;
+              }
+            }) });
+          }
+          if (originalClone) {
+            Object.defineProperty(response, 'clone', { configurable: true, value: () => wrap(originalClone(), url) });
+          }
         } catch { /* a non-extensible response remains unchanged */ }
         return response;
       };
       const originalFetch = window.fetch;
       window.fetch = new Proxy(originalFetch, {
         apply(target, thisArg, args) {
-          return ReflectApply(target, thisArg, args).then(wrap);
+          let reqUrl = '';
+          try {
+            const first = args[0];
+            reqUrl = typeof first === 'string' ? first : (first && typeof first.url === 'string' ? first.url : '');
+          } catch { /* ignore */ }
+          return ReflectApply(target, thisArg, args).then((resp) => wrap(resp, reqUrl));
         },
       });
     },

@@ -6,6 +6,9 @@ import io.github.keshavgehlot.nullroute.core.CompatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.URI
 import java.time.LocalDate
 
 enum class Upstream(val label: String, val servers: List<String>) {
@@ -14,6 +17,13 @@ enum class Upstream(val label: String, val servers: List<String>) {
     QUAD9("Quad9 (9.9.9.9)", listOf("9.9.9.9", "149.112.112.112", "2620:fe::fe")),
     GOOGLE("Google (8.8.8.8)", listOf("8.8.8.8", "8.8.4.4", "2001:4860:4860::8888")),
 }
+
+data class BookmarkItem(
+    val url: String,
+    val title: String,
+    val updatedAt: Long,
+    val deleted: Boolean = false,
+)
 
 data class SettingsSnapshot(
     val upstream: Upstream,
@@ -31,7 +41,22 @@ data class SettingsSnapshot(
     val compatApps: Set<String>,
     val listsUpdatedAt: Long,
     val listsVersion: String?,
-)
+    // Browser & privacy features synced with NullRoute Desktop
+    val httpsOnly: Boolean,
+    val stripTrackingParams: Boolean,
+    val youtubeShield: Boolean,
+    val farbling: Boolean,
+    val bookmarks: List<BookmarkItem>,
+    // Desktop <-> Android LAN Sync
+    val syncEndpoint: String,
+    val syncToken: String,
+    val lastSyncAt: Long,
+    val lastSyncPeer: String,
+    val rulesUpdatedAt: Long,
+) {
+    val activeBookmarks: List<BookmarkItem>
+        get() = bookmarks.filter { !it.deleted }.sortedByDescending { it.updatedAt }
+}
 
 /** SharedPreferences-backed settings exposed as a StateFlow for Compose. */
 class Settings(context: Context) {
@@ -54,6 +79,16 @@ class Settings(context: Context) {
         compatApps = prefs.getStringSet("compat_apps", emptySet())!!.toSet(),
         listsUpdatedAt = prefs.getLong("lists_updated_at", 0L),
         listsVersion = prefs.getString("lists_version", null),
+        httpsOnly = prefs.getBoolean("https_only", true),
+        stripTrackingParams = prefs.getBoolean("strip_tracking_params", true),
+        youtubeShield = prefs.getBoolean("youtube_shield", true),
+        farbling = prefs.getBoolean("farbling", true),
+        bookmarks = decodeBookmarks(prefs.getString("bookmarks_json", "[]") ?: "[]"),
+        syncEndpoint = prefs.getString("sync_endpoint", "") ?: "",
+        syncToken = prefs.getString("sync_token", "") ?: "",
+        lastSyncAt = prefs.getLong("last_sync_at", 0L),
+        lastSyncPeer = prefs.getString("last_sync_peer", "") ?: "",
+        rulesUpdatedAt = prefs.getLong("rules_updated_at", 0L),
     )
 
     private inline fun edit(block: SharedPreferences.Editor.() -> Unit) {
@@ -74,6 +109,56 @@ class Settings(context: Context) {
         putStringSet("excluded_apps", current.excludedApps.toMutableSet().apply { if (excluded) add(pkg) else remove(pkg) })
     }
 
+    fun setHttpsOnly(on: Boolean) = edit {
+        putBoolean("https_only", on)
+        putLong("rules_updated_at", System.currentTimeMillis())
+    }
+
+    fun setStripTrackingParams(on: Boolean) = edit {
+        putBoolean("strip_tracking_params", on)
+        putLong("rules_updated_at", System.currentTimeMillis())
+    }
+
+    fun setYoutubeShield(on: Boolean) = edit {
+        putBoolean("youtube_shield", on)
+        putLong("rules_updated_at", System.currentTimeMillis())
+    }
+
+    fun setFarbling(on: Boolean) = edit {
+        putBoolean("farbling", on)
+        putLong("rules_updated_at", System.currentTimeMillis())
+    }
+
+    fun setSyncConfig(endpoint: String, token: String) = edit {
+        putString("sync_endpoint", endpoint.trim().trimEnd('/'))
+        putString("sync_token", token.trim())
+    }
+
+    fun isBookmarked(url: String): Boolean {
+        val norm = normalizeBookmarkUrl(url) ?: return false
+        return current.bookmarks.any { it.url == norm && !it.deleted }
+    }
+
+    /** Toggles bookmark for url and stores tombstone on removal for LWW LAN sync. */
+    fun toggleBookmark(url: String, title: String): Boolean {
+        val norm = normalizeBookmarkUrl(url) ?: return false
+        val now = System.currentTimeMillis()
+        val list = current.bookmarks.toMutableList()
+        val idx = list.indexOfFirst { it.url == norm }
+        val added: Boolean
+        if (idx >= 0 && !list[idx].deleted) {
+            list[idx] = list[idx].copy(deleted = true, updatedAt = now)
+            added = false
+        } else {
+            val cleanTitle = title.ifBlank { runCatching { URI(norm).host }.getOrNull() ?: norm }.take(160)
+            val entry = BookmarkItem(norm, cleanTitle, now, deleted = false)
+            if (idx >= 0) list[idx] = entry else list.add(entry)
+            added = true
+        }
+        edit { putString("bookmarks_json", encodeBookmarks(list)) }
+        return added
+    }
+
     /** Adding a domain to one user list removes it from the other. */
     fun setUserRule(domain: String, rule: UserRule?) = edit {
         val blocked = current.userBlocked.toMutableSet().apply { remove(domain) }
@@ -85,6 +170,30 @@ class Settings(context: Context) {
         }
         putStringSet("user_blocked", blocked)
         putStringSet("user_allowed", allowed)
+        putLong("rules_updated_at", System.currentTimeMillis())
+    }
+
+    fun applySyncResult(
+        userBlocked: Set<String>,
+        userAllowed: Set<String>,
+        bookmarks: List<BookmarkItem>,
+        httpsOnly: Boolean,
+        stripTrackingParams: Boolean,
+        youtubeShield: Boolean,
+        farbling: Boolean,
+        updatedAt: Long,
+        peer: String,
+    ) = edit {
+        putStringSet("user_blocked", userBlocked)
+        putStringSet("user_allowed", userAllowed)
+        putString("bookmarks_json", encodeBookmarks(bookmarks))
+        putBoolean("https_only", httpsOnly)
+        putBoolean("strip_tracking_params", stripTrackingParams)
+        putBoolean("youtube_shield", youtubeShield)
+        putBoolean("farbling", farbling)
+        putLong("rules_updated_at", updatedAt)
+        putLong("last_sync_at", System.currentTimeMillis())
+        putString("last_sync_peer", peer.take(64))
     }
 
     fun setListsUpdated(at: Long, version: String?) = edit {
@@ -113,6 +222,44 @@ class Settings(context: Context) {
         if (prefs.getLong("blocked_day", -1) == LocalDate.now().toEpochDay()) prefs.getLong("blocked_today", 0) else 0
 
     fun blockedTotal(): Long = prefs.getLong("blocked_total", 0)
+
+    companion object {
+        internal fun normalizeBookmarkUrl(raw: String): String? = runCatching {
+            val u = URI(raw.trim())
+            val scheme = u.scheme?.lowercase()
+            if (scheme != "http" && scheme != "https") return null
+            if (u.host.isNullOrBlank()) return null
+            u.toString()
+        }.getOrNull()
+
+        internal fun encodeBookmarks(list: List<BookmarkItem>): String {
+            val arr = JSONArray()
+            for (b in list) {
+                arr.put(
+                    JSONObject()
+                        .put("url", b.url)
+                        .put("title", b.title)
+                        .put("updatedAt", b.updatedAt)
+                        .put("deleted", b.deleted),
+                )
+            }
+            return arr.toString()
+        }
+
+        internal fun decodeBookmarks(json: String): List<BookmarkItem> = runCatching {
+            val arr = JSONArray(json)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val url = normalizeBookmarkUrl(o.optString("url")) ?: continue
+                    val title = o.optString("title").ifBlank { url }.take(160)
+                    val updatedAt = o.optLong("updatedAt", 0L)
+                    val deleted = o.optBoolean("deleted", false)
+                    add(BookmarkItem(url, title, updatedAt, deleted))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
 }
 
 enum class UserRule { BLOCK, ALLOW }

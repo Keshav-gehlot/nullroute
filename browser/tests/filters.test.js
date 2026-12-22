@@ -63,16 +63,21 @@ test('non-web URLs get nothing; missing files mean no CSS and no scriptlets', as
   for (const u of ['about:blank', 'file:///etc/passwd', 'not a url', undefined]) assert.equal(pf.forUrl(u), null);
   const none = await PageFilters.fromDir(path.join(os.tmpdir(), 'nr-missing-dir'));
   assert.equal(none.cosmetic, false);
-  assert.deepEqual(none.forUrl('https://news.example/'), { css: '', scriptlets: null });
+  assert.deepEqual(none.forUrl('https://news.example/'), { css: '', scriptlets: null, youtubeShield: false });
+  assert.deepEqual(none.forUrl('https://www.youtube.com/watch?v=7Wi38uVsW98'), { css: '', scriptlets: null, youtubeShield: true });
 });
 
-test('the tab preload carries the extension scriptlet library', () => {
+test('the tab preload carries the extension scriptlet library and YouTube shield', () => {
   const src = buildPreload();
   assert.match(src, /ipcRenderer\.sendSync\('page:filters'\)/);
   assert.match(src, /function __nullrouteScriptlets\(DATA\)/);
   assert.match(src, /function __nullrouteFarble\(\)/);
+  assert.match(src, /function __nullrouteYtShield\(\)/);
   assert.match(src, /contextBridge\.executeInMainWorld\(\{ func: __nullrouteFarble \}\)/);
+  assert.match(src, /contextBridge\.executeInMainWorld\(\{ func: __nullrouteYtShield \}\)/);
   assert.match(src, /wrap\(HTMLCanvasElement\.prototype, 'toDataURL'/);
   assert.match(src, /AudioBuffer\?\.prototype/);
+  assert.match(src, /ytInitialPlayerResponse/);
+  assert.match(src, /Response\.prototype\.json/);
   new Function(src); // eslint-disable-line no-new-func -- parses as one script
 });

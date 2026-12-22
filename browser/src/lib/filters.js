@@ -13,6 +13,19 @@ const EXT = process.resourcesPath && require('electron').app.isPackaged
   : path.join(__dirname, '..', '..', '..', 'extension', 'src');
 const SCRIPTLET_LIBRARY = path.join(EXT, 'scriptlets', 'library.js');
 const FARBLE_SCRIPT = path.join(EXT, 'shields', 'farble.js');
+const YT_SHIELD_SCRIPT = path.join(EXT, 'shields', 'youtube-shield.js');
+
+function isYouTubeHost(host) {
+  return /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/.test(String(host || '').toLowerCase());
+}
+
+function unwrapIife(filePath, label) {
+  const source = fs.readFileSync(filePath, 'utf8').trim();
+  const start = source.indexOf('(() => {');
+  const end = source.lastIndexOf('})();');
+  if (start < 0 || end <= start) throw new Error(`Unexpected ${label} wrapper`);
+  return source.slice(start + '(() => {'.length, end);
+}
 
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 
@@ -71,18 +84,24 @@ class PageFilters {
       if (this.scriptlets.byDomain[d]) byDomain[d] = this.scriptlets.byDomain[d];
       if (this.scriptlets.disabled[d]) disabled[d] = this.scriptlets.disabled[d];
     }
-    return { css, scriptlets: Object.keys(byDomain).length ? { byDomain, disabled } : null };
+    return {
+      css,
+      scriptlets: Object.keys(byDomain).length ? { byDomain, disabled } : null,
+      youtubeShield: isYouTubeHost(host),
+    };
   }
 }
 
-/** The tab preload: src/pages/preload.js with the scriptlet library appended (sandboxed preloads can't require files). */
+/** The tab preload: src/pages/preload.js with the scriptlet library, farbling, and YouTube Shield appended. */
 function buildPreload() {
-  const source = fs.readFileSync(FARBLE_SCRIPT, 'utf8').trim();
-  const start = source.indexOf('(() => {');
-  const end = source.lastIndexOf('})();');
-  const body = start >= 0 && end > start ? source.slice(start + '(() => {'.length, end) : source;
-  if (body === source) throw new Error('Unexpected farble.js wrapper');
-  return `${fs.readFileSync(path.join(__dirname, '..', 'pages', 'preload.js'), 'utf8')}\n${fs.readFileSync(SCRIPTLET_LIBRARY, 'utf8')}\nfunction __nullrouteFarble() {${body}\n}\n`;
+  const farbleBody = unwrapIife(FARBLE_SCRIPT, 'farble.js');
+  const ytBody = unwrapIife(YT_SHIELD_SCRIPT, 'youtube-shield.js');
+  return [
+    fs.readFileSync(path.join(__dirname, '..', 'pages', 'preload.js'), 'utf8'),
+    fs.readFileSync(SCRIPTLET_LIBRARY, 'utf8'),
+    `function __nullrouteFarble() {${farbleBody}\n}`,
+    `function __nullrouteYtShield() {${ytBody}\n}`,
+  ].join('\n') + '\n';
 }
 
-module.exports = { PageFilters, buildPreload };
+module.exports = { PageFilters, buildPreload, isYouTubeHost };

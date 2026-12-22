@@ -38,6 +38,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
+import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +60,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,12 +79,17 @@ import io.github.keshavgehlot.nullroute.core.CompatMode
 import io.github.keshavgehlot.nullroute.core.DomainMatcher
 import io.github.keshavgehlot.nullroute.data.AppInfo
 import io.github.keshavgehlot.nullroute.data.ListUpdateWorker
+import io.github.keshavgehlot.nullroute.data.SyncManager
+import io.github.keshavgehlot.nullroute.data.SyncResult
 import io.github.keshavgehlot.nullroute.data.Upstream
 import io.github.keshavgehlot.nullroute.data.UserRule
 import io.github.keshavgehlot.nullroute.ndk.NullRouteNative
 import io.github.keshavgehlot.nullroute.vpn.NullRouteVpnService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
 
 private enum class Page { MAIN, APPS, COMPAT_APPS, RULES }
 
@@ -227,6 +234,34 @@ private fun MainSettings(app: NullRouteApp, modifier: Modifier, open: (Page) -> 
                 NullRouteVpnService.reload(context)
             }
         }
+
+        SectionCard("Browser & shields", Icons.Outlined.Security) {
+            ToggleRow(
+                "YouTube Shield",
+                "Prunes ad payloads from player/feed JSON, hides promoted slots & skips SSAI video ads.",
+                s.youtubeShield,
+            ) { app.settings.setYoutubeShield(it) }
+            HorizontalDivider(color = cs.outlineVariant)
+            ToggleRow(
+                "HTTPS-Only Mode",
+                "Upgrades public HTTP links to HTTPS (skips localhost & LAN IPs, falls back on failure).",
+                s.httpsOnly,
+            ) { app.settings.setHttpsOnly(it) }
+            HorizontalDivider(color = cs.outlineVariant)
+            ToggleRow(
+                "Strip tracking parameters",
+                "Removes utm_*, fbclid, gclid, si, igsh, and similar trackers from URLs.",
+                s.stripTrackingParams,
+            ) { app.settings.setStripTrackingParams(it) }
+            HorizontalDivider(color = cs.outlineVariant)
+            ToggleRow(
+                "Fingerprint protection",
+                "Farbles canvas, Web Audio, and CPU core readbacks per page load.",
+                s.farbling,
+            ) { app.settings.setFarbling(it) }
+        }
+
+        DesktopSyncCard(app)
 
         SectionCard("Advanced & updates", Icons.Outlined.Memory) {
             ToggleRow(
@@ -505,6 +540,78 @@ private fun MyRules(app: NullRouteApp, modifier: Modifier, onBack: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DesktopSyncCard(app: NullRouteApp) {
+    val s by app.settings.state.collectAsState()
+    val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var endpoint by remember(s.syncEndpoint) { mutableStateOf(s.syncEndpoint) }
+    var token by remember(s.syncToken) { mutableStateOf(s.syncToken) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+
+    SectionCard("Desktop Sync (LAN)", Icons.Outlined.Sync) {
+        Text(
+            "Zero-cloud HMAC-SHA256 sync with NullRoute Desktop. Merges rules, bookmarks, and privacy settings.",
+            style = MaterialTheme.typography.bodySmall,
+            color = cs.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = endpoint,
+            onValueChange = { endpoint = it; status = null },
+            label = { Text("Desktop LAN URL") },
+            placeholder = { Text("http://192.168.1.10:8788") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it; status = null },
+            label = { Text("Pairing token") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (s.lastSyncAt > 0L) {
+            val stamp = remember(s.lastSyncAt) {
+                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(s.lastSyncAt))
+            }
+            Text(
+                "Last synced $stamp" + (if (s.lastSyncPeer.isNotBlank()) " · ${s.lastSyncPeer}" else ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = cs.onSurfaceVariant,
+            )
+        }
+        status?.let { msg ->
+            Text(msg, style = MaterialTheme.typography.bodySmall, color = if (isError) cs.error else cs.primary)
+        }
+        Button(
+            enabled = !busy,
+            shape = RoundedCornerShape(50),
+            onClick = {
+                busy = true
+                status = null
+                scope.launch {
+                    val result = SyncManager.syncWithDesktop(context, app.settings, endpoint, token)
+                    busy = false
+                    when (result) {
+                        is SyncResult.Success -> {
+                            isError = false
+                            status = "Synced ${result.bookmarks} bookmarks & ${result.rules} rules with ${result.peer}."
+                        }
+                        is SyncResult.Failure -> {
+                            isError = true
+                            status = result.message
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "Syncing…" else "Sync with Desktop") }
     }
 }
 
