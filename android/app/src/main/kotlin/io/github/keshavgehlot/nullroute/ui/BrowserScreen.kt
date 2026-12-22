@@ -6,7 +6,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -14,21 +13,37 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -40,10 +55,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.webkit.WebViewCompat
@@ -66,55 +84,216 @@ import java.net.URLEncoder
  *    ids and classes they use;
  *  - suppress pop-up windows and redirects to app-store / intent links.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
+    val cs = MaterialTheme.colorScheme
     var address by remember { mutableStateOf("") }
     var progress by remember { mutableIntStateOf(100) }
     var canGoBack by remember { mutableStateOf(false) }
     var blocked by remember { mutableIntStateOf(0) }
     var standIns by remember { mutableIntStateOf(0) }
+    var hasLoadedPage by remember { mutableStateOf(false) }
 
     val engine = remember {
-        BrowserEngine(context, onPage = { url ->
-            address = url; blocked = 0; standIns = 0
-        }, onProgress = { progress = it }, onHistory = { canGoBack = it },
-            onBlocked = { blocked++ }, onStandIn = { standIns++ })
+        BrowserEngine(
+            context,
+            onPage = { url ->
+                address = url
+                blocked = 0
+                standIns = 0
+                hasLoadedPage = url.isNotBlank() && url != "about:blank"
+            },
+            onProgress = { progress = it },
+            onHistory = { canGoBack = it },
+            onBlocked = { blocked++ },
+            onStandIn = { standIns++ },
+        )
     }
     LaunchedEffect(Unit) { engine.matcher = app.lists.matcher() }
     DisposableEffect(Unit) { onDispose { engine.webView.onPause() } }
     BackHandler(enabled = canGoBack || engine.inFullscreen) { engine.back() }
 
-    Column(modifier.fillMaxSize().padding(bottom = LocalNavClearance.current - 12.dp)) {
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { engine.back() }, enabled = canGoBack) {
-                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back")
+    Column(modifier.fillMaxSize().padding(bottom = (LocalNavClearance.current - 10.dp).coerceAtLeast(0.dp))) {
+        // ---- Pill Address Bar ------------------------------------------------
+        Surface(
+            shape = RoundedCornerShape(50),
+            color = cs.surface,
+            border = BorderStroke(1.dp, cs.outlineVariant),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+        ) {
+            Row(
+                Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { engine.back() }, enabled = canGoBack, modifier = Modifier.size(40.dp)) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", modifier = Modifier.size(20.dp))
+                }
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(cs.primaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (address.startsWith("https://")) Icons.Outlined.Lock else Icons.Outlined.Shield,
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (address.isEmpty()) {
+                        Text(
+                            "Search or type URL…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant,
+                        )
+                    }
+                    BasicTextField(
+                        value = address,
+                        onValueChange = { address = it },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = cs.onSurface),
+                        cursorBrush = SolidColor(cs.primary),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = {
+                            focus.clearFocus()
+                            val url = toUrl(address)
+                            hasLoadedPage = true
+                            engine.load(url)
+                        }),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                IconButton(
+                    onClick = { if (hasLoadedPage) engine.webView.reload() },
+                    enabled = hasLoadedPage,
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(Icons.Outlined.Refresh, contentDescription = "Reload", modifier = Modifier.size(20.dp))
+                }
             }
-            OutlinedTextField(
-                value = address,
-                onValueChange = { address = it },
-                singleLine = true,
-                placeholder = { Text("Search or type a web address") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    focus.clearFocus()
-                    engine.load(toUrl(address))
-                }),
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { engine.webView.reload() }) { Icon(Icons.Outlined.Refresh, contentDescription = "Reload") }
         }
-        if (progress < 100) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
-        Text(
-            if (address.isBlank()) "Ads, trackers and \"turn off your ad blocker\" walls are removed in this browser."
-            else "$blocked blocked · $standIns ad loaders faked on this page",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        AndroidView(factory = { engine.webView.also { it.onResume() } }, modifier = Modifier.weight(1f).fillMaxWidth())
+
+        if (progress < 100) {
+            LinearProgressIndicator(
+                progress = { progress / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(50)),
+            )
+        }
+
+        // ---- Telemetry Pill Strip --------------------------------------------
+        if (hasLoadedPage) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = cs.primaryContainer,
+                    contentColor = cs.onPrimaryContainer,
+                ) {
+                    Text(
+                        "$blocked blocked",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = cs.secondaryContainer,
+                    contentColor = cs.onSecondaryContainer,
+                ) {
+                    Text(
+                        "$standIns stand-ins active",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            AndroidView(
+                factory = { engine.webView.also { it.onResume() } },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (!hasLoadedPage) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(cs.background)
+                        .padding(horizontal = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = cs.primaryContainer,
+                        contentColor = cs.primary,
+                        modifier = Modifier.size(80.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(38.dp))
+                        }
+                    }
+                    Spacer(Modifier.height(18.dp))
+                    Text("NullRoute Browser", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Blocks ads, trackers, pop-ups, and anti-adblock walls with script surrogates and cosmetic filtering.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(22.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(
+                            "DuckDuckGo" to "https://duckduckgo.com",
+                            "Wikipedia" to "https://www.wikipedia.org",
+                            "EFF" to "https://www.eff.org",
+                        ).forEach { (label, url) ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = cs.surface,
+                                border = BorderStroke(1.dp, cs.outlineVariant),
+                                modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                                    focus.clearFocus()
+                                    address = url
+                                    hasLoadedPage = true
+                                    engine.load(url)
+                                },
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = cs.onSurface,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -172,8 +351,11 @@ private class BrowserEngine(
                 }
                 is WebFilter.Action.Surrogate -> {
                     view.post { onStandIn() }
-                    WebResourceResponse("application/javascript", "utf-8",
-                        context.assets.open("web/surrogates/${action.asset}"))
+                    WebResourceResponse(
+                        "application/javascript",
+                        "utf-8",
+                        context.assets.open("web/surrogates/${action.asset}"),
+                    )
                 }
             }
 
