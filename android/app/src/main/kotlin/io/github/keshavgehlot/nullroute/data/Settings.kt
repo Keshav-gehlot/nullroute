@@ -58,6 +58,7 @@ data class SettingsSnapshot(
     // Desktop <-> Android LAN Sync
     val syncEndpoint: String,
     val syncToken: String,
+    val syncTlsPin: String = "",
     val lastSyncAt: Long,
     val lastSyncPeer: String,
     val rulesUpdatedAt: Long,
@@ -94,6 +95,7 @@ class Settings(context: Context) {
         bookmarks = decodeBookmarks(prefs.getString("bookmarks_json", "[]") ?: "[]"),
         syncEndpoint = prefs.getString("sync_endpoint", "") ?: "",
         syncToken = readSyncToken(),
+        syncTlsPin = prefs.getString("sync_tls_pin", "") ?: "",
         lastSyncAt = prefs.getLong("last_sync_at", 0L),
         lastSyncPeer = prefs.getString("last_sync_peer", "") ?: "",
         rulesUpdatedAt = prefs.getLong("rules_updated_at", 0L),
@@ -137,8 +139,9 @@ class Settings(context: Context) {
         putLong("rules_updated_at", System.currentTimeMillis())
     }
 
-    fun setSyncConfig(endpoint: String, token: String) = edit {
+    fun setSyncConfig(endpoint: String, token: String, tlsPin: String = current.syncTlsPin) = edit {
         putString("sync_endpoint", endpoint.trim().trimEnd('/'))
+        putString("sync_tls_pin", tlsPin.trim().lowercase().replace(":", ""))
         val clean = token.trim()
         if (clean.isEmpty()) {
             remove("sync_token_wrapped_v1")

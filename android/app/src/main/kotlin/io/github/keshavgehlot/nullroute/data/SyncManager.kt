@@ -174,6 +174,9 @@ object SyncManager {
 
             runCatching {
                 val conn = (URL("$base/v1/sync").openConnection() as HttpURLConnection).apply {
+                    if (this is javax.net.ssl.HttpsURLConnection && settings.current.syncTlsPin.length == 64) {
+                        configurePinnedTls(this, settings.current.syncTlsPin)
+                    }
                     requestMethod = "POST"
                     connectTimeout = 6_000
                     readTimeout = 8_000
@@ -222,6 +225,28 @@ object SyncManager {
                 SyncResult.Failure(err.message ?: "Could not reach Desktop Sync server")
             }
         }
+
+    private fun configurePinnedTls(conn: javax.net.ssl.HttpsURLConnection, expectedSha256Hex: String) {
+        val want = expectedSha256Hex.trim().lowercase().replace(":", "")
+        val tm = object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) = Unit
+            override fun checkServerTrusted(chain: Array<java.security.cert.X509Certificate>, authType: String) {
+                val leaf = chain.firstOrNull()
+                    ?: throw java.security.cert.CertificateException("Empty certificate chain")
+                val actual = MessageDigest.getInstance("SHA-256")
+                    .digest(leaf.encoded)
+                    .joinToString("") { "%02x".format(it) }
+                if (!MessageDigest.isEqual(actual.toByteArray(Charsets.US_ASCII), want.toByteArray(Charsets.US_ASCII))) {
+                    throw java.security.cert.CertificateException("Desktop sync TLS SHA-256 pin mismatch")
+                }
+            }
+            override fun getAcceptedIssuers(): Array<java.security.cert.X509Certificate> = emptyArray()
+        }
+        val ctx = javax.net.ssl.SSLContext.getInstance("TLS")
+        ctx.init(null, arrayOf(tm), java.security.SecureRandom())
+        conn.sslSocketFactory = ctx.socketFactory
+        conn.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+    }
 
     private fun applyRemotePayload(context: Context, settings: Settings, merged: JSONObject): SyncResult {
         if (merged.optString("schema") != SCHEMA) {
