@@ -58,6 +58,12 @@ android {
             "String", "LISTS_BRANCH_URL",
             "\"https://raw.githubusercontent.com/Keshav-gehlot/nullroute/lists/\"",
         )
+        // Optional SPKI ECDSA P-256 PEM public key for detached `report.json.sig` verification.
+        val listsPubKey = (project.findProperty("listsSigningPubKeyPem") as? String)?.trim().orEmpty()
+        buildConfigField(
+            "String", "LISTS_SIGNING_PUBKEY_PEM",
+            "\"${listsPubKey.replace("\"", "\\\"").replace("\n", "\\n")}\"",
+        )
     }
 
     signingConfigs {

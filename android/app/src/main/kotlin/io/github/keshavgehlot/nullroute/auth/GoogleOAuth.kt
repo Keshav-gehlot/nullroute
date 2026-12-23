@@ -97,9 +97,10 @@ object GoogleOAuth {
             val cred = response.credential
             if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val googleId = GoogleIdTokenCredential.createFrom(cred.data)
+                val resolvedEmail = googleId.email.orEmpty().ifBlank { googleId.uniqueId }
                 val profile = GoogleAccountProfile(
-                    email = googleId.id,
-                    displayName = googleId.displayName?.takeIf { it.isNotBlank() } ?: googleId.id,
+                    email = resolvedEmail,
+                    displayName = googleId.displayName?.takeIf { it.isNotBlank() } ?: resolvedEmail,
                 )
                 saveAccount(context.applicationContext, profile)
                 Result.success(profile)

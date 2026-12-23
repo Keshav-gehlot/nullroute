@@ -5,6 +5,7 @@ import io.github.keshavgehlot.nullroute.BuildConfig
 import io.github.keshavgehlot.nullroute.core.DgaDetector
 import io.github.keshavgehlot.nullroute.core.DomainMatcher
 import io.github.keshavgehlot.nullroute.core.PrefixSet
+import io.github.keshavgehlot.nullroute.core.ReportSignatureVerifier
 import io.github.keshavgehlot.nullroute.core.ReputationChecker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -86,7 +87,15 @@ class BlocklistRepository(private val context: Context, private val settings: Se
 
     /** Downloads newer lists if available. Safe to call from a worker or the UI. */
     suspend fun update(): UpdateResult = withContext(Dispatchers.IO) {
-        val report = JSONObject(String(fetch(BuildConfig.LISTS_BRANCH_URL + "report.json")))
+        val reportBytes = fetch(BuildConfig.LISTS_BRANCH_URL + "report.json")
+        val pinnedPubKey = BuildConfig.LISTS_SIGNING_PUBKEY_PEM.trim()
+        if (pinnedPubKey.isNotEmpty()) {
+            val sigB64 = String(fetch(BuildConfig.LISTS_BRANCH_URL + "report.json.sig", maxBytes = 16 * 1024), Charsets.UTF_8)
+            if (!ReportSignatureVerifier.verifyEcdsaP256(reportBytes, sigB64, pinnedPubKey)) {
+                throw IOException("Detached signature verification failed for report.json")
+            }
+        }
+        val report = JSONObject(String(reportBytes, Charsets.UTF_8))
         val version = report.getString("generatedAt")
         val files = report.getJSONObject("files")
         if (version == settings.current.listsVersion && File(dir, "blocklist.txt").exists()) {

@@ -3,6 +3,8 @@
 // Uses pure Node.js stdlib (`http`, `crypto`, `os`) with HMAC-SHA256 request
 // signing + replay-window check (|now - timestamp| <= 60s).
 const http = require('http');
+const https = require('https');
+const fs = require('fs');
 const crypto = require('crypto');
 const os = require('os');
 
@@ -82,20 +84,25 @@ function mergeSyncPayload(local, remote) {
 }
 
 class SyncServer {
-  constructor({ token, port = DEFAULT_PORT, getLocalPayload, applyMerged }) {
+  constructor({ token, port = DEFAULT_PORT, getLocalPayload, applyMerged, tlsCert = null, tlsKey = null }) {
     this.token = token || generateToken();
     this.port = port;
     this.getLocalPayload = getLocalPayload;
     this.applyMerged = applyMerged;
+    this.tlsCert = tlsCert;
+    this.tlsKey = tlsKey;
+    this.useTls = !!(tlsCert && tlsKey);
     this.server = null;
     this.lastSyncAt = 0;
     this.lastPeer = null;
   }
 
   status() {
+    const scheme = this.useTls ? 'https' : 'http';
     return {
       running: !!this.server,
-      url: `http://${localIpv4()}:${this.port}`,
+      tls: this.useTls,
+      url: `${scheme}://${localIpv4()}:${this.port}`,
       port: this.port,
       token: this.token,
       lastSyncAt: this.lastSyncAt,
@@ -111,7 +118,7 @@ class SyncServer {
   start() {
     if (this.server) return Promise.resolve(this.status());
     return new Promise((resolve, reject) => {
-      const srv = http.createServer((req, res) => {
+      const requestHandler = (req, res) => {
         res.setHeader('Content-Type', 'application/json');
         if (req.method === 'GET' && req.url === '/v1/health') {
           res.writeHead(200);
@@ -158,7 +165,14 @@ class SyncServer {
         }
         res.writeHead(404);
         res.end(JSON.stringify({ error: 'not_found' }));
-      });
+      };
+      const srv = this.useTls
+        ? https.createServer({
+            cert: fs.readFileSync(this.tlsCert),
+            key: fs.readFileSync(this.tlsKey),
+            minVersion: 'TLSv1.2',
+          }, requestHandler)
+        : http.createServer(requestHandler);
       srv.once('error', reject);
       srv.listen(this.port, '0.0.0.0', () => {
         this.server = srv;
