@@ -2,6 +2,9 @@ package io.github.keshavgehlot.nullroute.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import io.github.keshavgehlot.nullroute.core.CompatMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -9,7 +12,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URI
+import java.security.KeyStore
 import java.time.LocalDate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
 
 enum class Upstream(val label: String, val servers: List<String>) {
     SYSTEM("Network default", emptyList()),
@@ -66,17 +74,17 @@ class Settings(context: Context) {
     val current get() = _state.value
 
     private fun read() = SettingsSnapshot(
-        upstream = runCatching { Upstream.valueOf(prefs.getString("upstream", null)!!) }.getOrDefault(Upstream.SYSTEM),
-        excludedApps = prefs.getStringSet("excluded_apps", emptySet())!!.toSet(),
-        userBlocked = prefs.getStringSet("user_blocked", emptySet())!!.toSet(),
-        userAllowed = prefs.getStringSet("user_allowed", emptySet())!!.toSet(),
+        upstream = prefs.getString("upstream", null)?.let { name -> runCatching { Upstream.valueOf(name) }.getOrNull() } ?: Upstream.SYSTEM,
+        excludedApps = prefs.getStringSet("excluded_apps", null).orEmpty().toSet(),
+        userBlocked = prefs.getStringSet("user_blocked", null).orEmpty().toSet(),
+        userAllowed = prefs.getStringSet("user_allowed", null).orEmpty().toSet(),
         autoUpdate = prefs.getBoolean("auto_update", true),
         blockSuspicious = prefs.getBoolean("block_suspicious", false),
         reputation = prefs.getBoolean("reputation", true),
         fullTunnel = prefs.getBoolean("full_tunnel", false),
-        compatMode = runCatching { CompatMode.valueOf(prefs.getString("compat_mode", null)!!) }
-            .getOrDefault(CompatMode.EVERYWHERE),
-        compatApps = prefs.getStringSet("compat_apps", emptySet())!!.toSet(),
+        compatMode = prefs.getString("compat_mode", null)?.let { name -> runCatching { CompatMode.valueOf(name) }.getOrNull() }
+            ?: CompatMode.EVERYWHERE,
+        compatApps = prefs.getStringSet("compat_apps", null).orEmpty().toSet(),
         listsUpdatedAt = prefs.getLong("lists_updated_at", 0L),
         listsVersion = prefs.getString("lists_version", null),
         httpsOnly = prefs.getBoolean("https_only", true),
@@ -85,7 +93,7 @@ class Settings(context: Context) {
         farbling = prefs.getBoolean("farbling", true),
         bookmarks = decodeBookmarks(prefs.getString("bookmarks_json", "[]") ?: "[]"),
         syncEndpoint = prefs.getString("sync_endpoint", "") ?: "",
-        syncToken = prefs.getString("sync_token", "") ?: "",
+        syncToken = readSyncToken(),
         lastSyncAt = prefs.getLong("last_sync_at", 0L),
         lastSyncPeer = prefs.getString("last_sync_peer", "") ?: "",
         rulesUpdatedAt = prefs.getLong("rules_updated_at", 0L),
@@ -131,7 +139,68 @@ class Settings(context: Context) {
 
     fun setSyncConfig(endpoint: String, token: String) = edit {
         putString("sync_endpoint", endpoint.trim().trimEnd('/'))
-        putString("sync_token", token.trim())
+        val clean = token.trim()
+        if (clean.isEmpty()) {
+            remove("sync_token_wrapped_v1")
+            remove("sync_token")
+        } else {
+            putString("sync_token_wrapped_v1", wrapSecret(clean))
+            remove("sync_token")
+        }
+    }
+
+    private fun readSyncToken(): String {
+        val wrapped = prefs.getString("sync_token_wrapped_v1", null)
+        if (wrapped != null) {
+            return runCatching { unwrapSecret(wrapped) }.getOrDefault("")
+        }
+        val legacy = prefs.getString("sync_token", null) ?: return ""
+        if (legacy.isNotEmpty()) {
+            runCatching {
+                prefs.edit()
+                    .putString("sync_token_wrapped_v1", wrapSecret(legacy))
+                    .remove("sync_token")
+                    .apply()
+            }
+        }
+        return legacy
+    }
+
+    private fun getOrCreateWrapKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val existing = ks.getKey(SYNC_WRAP_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(
+                SYNC_WRAP_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build(),
+        )
+        return gen.generateKey()
+    }
+
+    private fun wrapSecret(plaintext: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateWrapKey())
+        val ct = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        return "enc1:${Base64.encodeToString(cipher.iv, Base64.NO_WRAP)}:${Base64.encodeToString(ct, Base64.NO_WRAP)}"
+    }
+
+    private fun unwrapSecret(wrapped: String): String {
+        require(wrapped.startsWith("enc1:")) { "Unexpected token envelope" }
+        val body = wrapped.removePrefix("enc1:")
+        val sep = body.indexOf(':')
+        require(sep > 0) { "Malformed token envelope" }
+        val iv = Base64.decode(body.substring(0, sep), Base64.NO_WRAP)
+        val ct = Base64.decode(body.substring(sep + 1), Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateWrapKey(), GCMParameterSpec(128, iv))
+        return String(cipher.doFinal(ct), Charsets.UTF_8)
     }
 
     fun isBookmarked(url: String): Boolean {
@@ -224,6 +293,8 @@ class Settings(context: Context) {
     fun blockedTotal(): Long = prefs.getLong("blocked_total", 0)
 
     companion object {
+        private const val SYNC_WRAP_ALIAS = "nullroute_sync_token_wrap_v1"
+
         internal fun normalizeBookmarkUrl(raw: String): String? = runCatching {
             val u = URI(raw.trim())
             val scheme = u.scheme?.lowercase()

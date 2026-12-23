@@ -75,6 +75,8 @@ import androidx.core.graphics.drawable.toBitmap
 import io.github.keshavgehlot.nullroute.BuildConfig
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.auth.GoogleAccountCard
+import io.github.keshavgehlot.nullroute.compliance.ComplianceStore
+import io.github.keshavgehlot.nullroute.compliance.PrivacySummaryCard
 import io.github.keshavgehlot.nullroute.core.CompatMode
 import io.github.keshavgehlot.nullroute.core.DomainMatcher
 import io.github.keshavgehlot.nullroute.data.AppInfo
@@ -283,18 +285,21 @@ private fun MainSettings(app: NullRouteApp, modifier: Modifier, open: (Page) -> 
             }
         }
 
+        val compliance = remember { ComplianceStore.get(context) }
+        PrivacySummaryCard(compliance)
+
         GoogleAccountCard()
 
         SectionCard("About", Icons.Outlined.Info) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(shape = RoundedCornerShape(50), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
+                Surface(shape = RoundedCornerShape(6.dp), color = cs.primaryContainer, contentColor = cs.onPrimaryContainer) {
                     Text(
                         "v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
-                Surface(shape = RoundedCornerShape(50), color = cs.surfaceContainerHigh, contentColor = cs.onSurfaceVariant) {
+                Surface(shape = RoundedCornerShape(6.dp), color = cs.surfaceVariant, contentColor = cs.onSurfaceVariant) {
                     Text(
                         NullRouteNative.engineLabel(),
                         style = MaterialTheme.typography.labelSmall,
@@ -326,7 +331,7 @@ private fun SectionCard(title: String, icon: ImageVector, content: @Composable C
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
-                    Modifier.size(30.dp).clip(CircleShape).background(cs.primaryContainer),
+                    Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(cs.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(icon, contentDescription = null, tint = cs.primary, modifier = Modifier.size(16.dp))
@@ -397,7 +402,7 @@ private fun AppPicker(
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(10.dp),
             leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
@@ -487,7 +492,7 @@ private fun MyRules(app: NullRouteApp, modifier: Modifier, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(8.dp),
                     onClick = {
                         val d = DomainMatcher.normalize(input)
                         if (d == null) error = "Enter a domain like ads.example.com"
@@ -591,7 +596,7 @@ private fun DesktopSyncCard(app: NullRouteApp) {
         }
         Button(
             enabled = !busy,
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(8.dp),
             onClick = {
                 busy = true
                 status = null

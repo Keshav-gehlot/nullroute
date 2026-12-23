@@ -99,14 +99,15 @@ fun ActivityScreen(app: NullRouteApp, modifier: Modifier) {
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(50),
-                    color = cs.surfaceContainerHigh,
+                    shape = RoundedCornerShape(6.dp),
+                    color = cs.surfaceVariant,
                     contentColor = cs.onSurface,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
                 ) {
                     Text(
                         "${snapshot.size} events",
                         style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
             }
@@ -124,7 +125,7 @@ fun ActivityScreen(app: NullRouteApp, modifier: Modifier) {
                     FilterChip(
                         selected = filter == f,
                         onClick = { filter = f },
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(8.dp),
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = when (f) {
                                 Filter.BLOCKED -> blockedColor.copy(alpha = 0.16f)
@@ -245,15 +246,15 @@ fun ActivityScreen(app: NullRouteApp, modifier: Modifier) {
                                 )
                             }
                             Surface(
-                                shape = RoundedCornerShape(50),
-                                color = accent.copy(alpha = 0.13f),
+                                shape = RoundedCornerShape(6.dp),
+                                color = accent.copy(alpha = 0.14f),
                                 contentColor = accent,
                             ) {
                                 Text(
                                     if (e.suspicious) "Suspicious" else verdictLabel(e.verdict),
                                     style = MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 )
                             }
                         }
@@ -298,7 +299,7 @@ fun ActivityScreen(app: NullRouteApp, modifier: Modifier) {
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
-                        shape = RoundedCornerShape(50),
+                        shape = RoundedCornerShape(6.dp),
                         color = accent.copy(alpha = 0.14f),
                         contentColor = accent,
                     ) {

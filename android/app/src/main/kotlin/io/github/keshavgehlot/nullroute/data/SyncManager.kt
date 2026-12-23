@@ -11,8 +11,10 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.math.abs
 
 /**
  * Pure URL privacy helpers shared with NullRoute Browser.
@@ -137,11 +139,23 @@ object SyncManager {
             )
     }
 
+    private const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+    private const val MAX_CLOCK_SKEW_MS = 60_000L
+
     private fun signHmacSha256(token: String, timestamp: String, body: String): String {
         val mac = Mac.getInstance("HmacSHA256")
         mac.init(SecretKeySpec(token.toByteArray(Charsets.UTF_8), "HmacSHA256"))
         val bytes = mac.doFinal("$timestamp.$body".toByteArray(Charsets.UTF_8))
         return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun verifyHmacSha256(token: String, timestamp: String?, body: String, providedHex: String?): Boolean {
+        if (timestamp.isNullOrBlank() || providedHex.isNullOrBlank()) return false
+        val ts = timestamp.toLongOrNull() ?: return false
+        if (abs(System.currentTimeMillis() - ts) > MAX_CLOCK_SKEW_MS) return false
+        val expected = signHmacSha256(token, timestamp, body).toByteArray(Charsets.US_ASCII)
+        val provided = providedHex.trim().lowercase().toByteArray(Charsets.US_ASCII)
+        return MessageDigest.isEqual(expected, provided)
     }
 
     suspend fun syncWithDesktop(context: Context, settings: Settings, endpoint: String, token: String): SyncResult =
@@ -154,7 +168,6 @@ object SyncManager {
             if (key.length < 16) {
                 return@withContext SyncResult.Failure("Enter the pairing token shown in Desktop Sync")
             }
-            settings.setSyncConfig(base, key)
             val body = buildPayload(settings.current).toString()
             val ts = System.currentTimeMillis().toString()
             val sig = signHmacSha256(key, ts, body)
@@ -173,12 +186,35 @@ object SyncManager {
                     conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
                     val code = conn.responseCode
                     val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                    val respText = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val respText = stream?.use { inp ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = inp.read(buf)
+                            if (n < 0) break
+                            total += n
+                            if (total > MAX_RESPONSE_BYTES) {
+                                return@withContext SyncResult.Failure("Desktop sync response exceeded size limit")
+                            }
+                            out.write(buf, 0, n)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }.orEmpty()
                     when (code) {
                         401 -> return@withContext SyncResult.Failure("Unauthorized — check pairing token & device clock")
                         !in 200..299 -> return@withContext SyncResult.Failure("Desktop returned HTTP $code")
                     }
-                    applyRemotePayload(context, settings, JSONObject(respText))
+                    val respTs = conn.getHeaderField("X-NullRoute-Timestamp")
+                    val respSig = conn.getHeaderField("X-NullRoute-Signature")
+                    if (!verifyHmacSha256(key, respTs, respText, respSig)) {
+                        return@withContext SyncResult.Failure("Unverified desktop response signature — update NullRoute Desktop")
+                    }
+                    val result = applyRemotePayload(context, settings, JSONObject(respText))
+                    if (result is SyncResult.Success) {
+                        settings.setSyncConfig(base, key)
+                    }
+                    result
                 } finally {
                     conn.disconnect()
                 }

@@ -7,6 +7,7 @@ import android.net.VpnService
 import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import androidx.core.content.ContextCompat
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.R
 import io.github.keshavgehlot.nullroute.VpnState
@@ -14,6 +15,8 @@ import io.github.keshavgehlot.nullroute.ui.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -29,34 +32,42 @@ class BootReceiver : BroadcastReceiver() {
         if (app.settings.vpnWanted && VpnService.prepare(context) == null) {
             // Boot receivers get a short background-start allowance; if the OS
             // still refuses, always-on VPN (Settings > VPN) is the reliable path.
-            runCatching { context.startService(NullRouteVpnService.startIntent(context)) }
+            runCatching { ContextCompat.startForegroundService(context, NullRouteVpnService.startIntent(context)) }
         }
     }
 }
 
 /** Quick Settings tile: one tap to toggle protection. */
 class ToggleTileService : TileService() {
+    private val tileScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
 
     override fun onStartListening() {
         val app = NullRouteApp.from(this)
-        job = CoroutineScope(Dispatchers.Main).launch {
+        job?.cancel()
+        job = tileScope.launch {
             app.vpnState.collectLatest { render(it) }
         }
     }
 
     override fun onStopListening() {
         job?.cancel()
+        job = null
+    }
+
+    override fun onDestroy() {
+        tileScope.cancel()
+        super.onDestroy()
     }
 
     override fun onClick() {
         val app = NullRouteApp.from(this)
         if (app.vpnState.value == VpnState.Running || app.vpnState.value == VpnState.Starting) {
-            startService(NullRouteVpnService.stopIntent(this))
+            runCatching { startService(NullRouteVpnService.stopIntent(this)) }
             return
         }
         if (VpnService.prepare(this) == null) {
-            startService(NullRouteVpnService.startIntent(this))
+            runCatching { ContextCompat.startForegroundService(this, NullRouteVpnService.startIntent(this)) }
         } else {
             // First run: consent dialog needs an activity.
             val intent = Intent(this, MainActivity::class.java)

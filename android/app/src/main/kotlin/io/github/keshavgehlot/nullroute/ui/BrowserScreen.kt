@@ -12,6 +12,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -51,6 +52,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -112,6 +114,7 @@ private class BrowserTab(
     var stripped by mutableIntStateOf(0)
     var upgraded by mutableIntStateOf(0)
     var hasLoadedPage by mutableStateOf(false)
+    var blockedSslHost by mutableStateOf<String?>(null)
 
     val engine: BrowserEngine = BrowserEngine(
         context = context,
@@ -135,6 +138,7 @@ private class BrowserTab(
         onStandIn = { standIns++ },
         onStripped = { stripped += it },
         onUpgraded = { upgraded++ },
+        onSslBlocked = { host -> blockedSslHost = host },
     )
 }
 
@@ -188,7 +192,16 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
     }
 
     DisposableEffect(Unit) {
-        onDispose { tabs.forEach { it.engine.webView.onPause() } }
+        onDispose {
+            tabs.forEach { tab ->
+                runCatching {
+                    tab.engine.webView.stopLoading()
+                    tab.engine.webView.onPause()
+                    (tab.engine.webView.parent as? ViewGroup)?.removeView(tab.engine.webView)
+                    tab.engine.webView.destroy()
+                }
+            }
+        }
     }
 
     BackHandler(enabled = findOpen || activeTab.canGoBack || activeTab.engine.inFullscreen) {
@@ -252,10 +265,10 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
             tabs.forEach { tab ->
                 val selected = tab.id == activeTab.id
                 Surface(
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(8.dp),
                     color = if (selected) cs.primaryContainer else cs.surface,
-                    border = BorderStroke(1.dp, if (selected) cs.primary.copy(alpha = 0.5f) else cs.outlineVariant),
-                    modifier = Modifier.clip(RoundedCornerShape(50)).clickable {
+                    border = BorderStroke(1.dp, if (selected) cs.primary.copy(alpha = 0.55f) else cs.outlineVariant),
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable {
                         activeTab.engine.webView.onPause()
                         activeTabId = tab.id
                         tab.engine.webView.onResume()
@@ -287,10 +300,10 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
             }
             if (tabs.size < 8) {
                 Surface(
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(8.dp),
                     color = cs.surface,
                     border = BorderStroke(1.dp, cs.outlineVariant),
-                    modifier = Modifier.size(26.dp).clip(CircleShape).clickable { openNewTab() },
+                    modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp)).clickable { openNewTab() },
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(Icons.Outlined.Add, contentDescription = "New tab", modifier = Modifier.size(16.dp))
@@ -299,11 +312,11 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
             }
         }
 
-        // ---- Pill Address Bar ------------------------------------------------
+        // ---- Address Bar -----------------------------------------------------
         Surface(
-            shape = RoundedCornerShape(50),
+            shape = RoundedCornerShape(10.dp),
             color = cs.surface,
-            border = BorderStroke(1.dp, cs.outlineVariant),
+            border = BorderStroke(1.dp, cs.outline),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -485,7 +498,35 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            if (!activeTab.hasLoadedPage) {
+            activeTab.blockedSslHost?.let { host ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(cs.background)
+                        .padding(horizontal = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Outlined.Lock, contentDescription = null, tint = cs.error, modifier = Modifier.size(44.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("Connection blocked", style = MaterialTheme.typography.headlineSmall)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "TLS certificate verification failed for $host. NullRoute will not silently downgrade to plaintext HTTP.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(onClick = {
+                        activeTab.blockedSslHost = null
+                        activeTab.engine.back()
+                    }) {
+                        Text("Go back")
+                    }
+                }
+            }
+            if (!activeTab.hasLoadedPage && activeTab.blockedSslHost == null) {
                 Column(
                     Modifier
                         .fillMaxSize()
@@ -495,10 +536,11 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(26.dp),
+                        shape = RoundedCornerShape(14.dp),
                         color = cs.primaryContainer,
                         contentColor = cs.primary,
-                        modifier = Modifier.size(72.dp),
+                        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.35f)),
+                        modifier = Modifier.size(64.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.Outlined.Shield, contentDescription = null, modifier = Modifier.size(34.dp))
@@ -618,11 +660,11 @@ fun BrowserScreen(app: NullRouteApp, modifier: Modifier) {
 
 @Composable
 private fun MetricPill(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
-    Surface(shape = RoundedCornerShape(50), color = bg, contentColor = fg) {
+    Surface(shape = RoundedCornerShape(6.dp), color = bg, contentColor = fg) {
         Text(
             text,
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
         )
     }
 }
@@ -631,10 +673,10 @@ private fun MetricPill(text: String, bg: androidx.compose.ui.graphics.Color, fg:
 private fun QuickChip(label: String, onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(8.dp),
         color = cs.surface,
-        border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = Modifier.clip(RoundedCornerShape(50)).clickable(onClick = onClick),
+        border = BorderStroke(1.dp, cs.outline),
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClick),
     ) {
         Text(
             label,
@@ -680,11 +722,13 @@ private class BrowserEngine(
     private val onStandIn: () -> Unit,
     private val onStripped: (Int) -> Unit,
     private val onUpgraded: () -> Unit,
+    private val onSslBlocked: (String) -> Unit,
 ) {
     @Volatile var matcher: DomainMatcher? = null
     @Volatile private var curSettings: SettingsSnapshot = initialSettings
     private val filter = WebFilter { matcher ?: EMPTY }
-    private var scriptHandler: ScriptHandler? = null
+    private var baseScriptHandler: ScriptHandler? = null
+    private var ytScriptHandler: ScriptHandler? = null
     private var lastScriptKey: Pair<Boolean, Boolean>? = null
     private val httpsUpgradedHosts = mutableSetOf<String>()
     private val httpsFallbackHosts = mutableSetOf<String>()
@@ -696,6 +740,10 @@ private class BrowserEngine(
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.safeBrowsingEnabled = true
         settings.mediaPlaybackRequiresUserGesture = true
         settings.setSupportMultipleWindows(false)
         settings.javaScriptCanOpenWindowsAutomatically = false
@@ -713,9 +761,20 @@ private class BrowserEngine(
         if (key == lastScriptKey) return
         lastScriptKey = key
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            scriptHandler?.remove()
-            val script = buildPageScript(context, snapshot.youtubeShield, snapshot.farbling)
-            scriptHandler = WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
+            baseScriptHandler?.remove()
+            ytScriptHandler?.remove()
+            baseScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                webView,
+                buildBasePageScript(context, snapshot.farbling),
+                setOf("*"),
+            )
+            ytScriptHandler = if (snapshot.youtubeShield) {
+                buildYouTubeScript(context)?.let { script ->
+                    WebViewCompat.addDocumentStartJavaScript(webView, script, YOUTUBE_ORIGINS)
+                }
+            } else {
+                null
+            }
         }
     }
 
@@ -741,6 +800,7 @@ private class BrowserEngine(
     }
 
     fun load(rawUrl: String) {
+        onSslBlocked("")
         webView.loadUrl(rewriteUrl(rawUrl))
     }
 
@@ -795,7 +855,11 @@ private class BrowserEngine(
             if (!request.isForMainFrame) return
             val url = request.url.toString()
             val host = PrivacyUrls.hostOf(url)
-            if (url.startsWith("https://") && host in httpsUpgradedHosts && host !in httpsFallbackHosts) {
+            if (error.errorCode == WebViewClient.ERROR_CONNECT &&
+                url.startsWith("https://") &&
+                host in httpsUpgradedHosts &&
+                host !in httpsFallbackHosts
+            ) {
                 httpsUpgradedHosts.remove(host)
                 httpsFallbackHosts.add(host)
                 view.loadUrl(url.replaceFirst("https://", "http://"))
@@ -803,23 +867,20 @@ private class BrowserEngine(
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
-            val url = error.url ?: ""
-            val host = PrivacyUrls.hostOf(url)
+            val host = PrivacyUrls.hostOf(error.url ?: "").ifBlank { "this site" }
             handler.cancel()
-            if (url.startsWith("https://") && host in httpsUpgradedHosts && host !in httpsFallbackHosts) {
-                httpsUpgradedHosts.remove(host)
-                httpsFallbackHosts.add(host)
-                view.loadUrl(url.replaceFirst("https://", "http://"))
-            }
+            view.post { onSslBlocked(host) }
         }
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            onSslBlocked("")
             onPage(url)
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                view.evaluateJavascript(
-                    buildPageScript(context, curSettings.youtubeShield, curSettings.farbling),
-                    null,
-                )
+                val base = buildBasePageScript(context, curSettings.farbling)
+                view.evaluateJavascript(base, null)
+                if (curSettings.youtubeShield && PrivacyUrls.isYouTubeHost(PrivacyUrls.hostOf(url))) {
+                    buildYouTubeScript(context)?.let { view.evaluateJavascript(it, null) }
+                }
             }
         }
 
@@ -852,8 +913,16 @@ private class BrowserEngine(
 
     companion object {
         private val EMPTY = DomainMatcher(emptySet())
+        private val YOUTUBE_ORIGINS = setOf(
+            "https://youtube.com",
+            "https://*.youtube.com",
+            "https://youtube-nocookie.com",
+            "https://*.youtube-nocookie.com",
+            "https://youtu.be",
+            "https://*.youtu.be",
+        )
 
-        fun buildPageScript(context: Context, youtubeShield: Boolean, farbling: Boolean): String {
+        fun buildBasePageScript(context: Context, farbling: Boolean): String {
             val assets = context.assets
             val css = runCatching { assets.open("lists/web/generic.css").bufferedReader().use { it.readText() } }.getOrDefault("")
             val excluded = runCatching {
@@ -876,15 +945,14 @@ private class BrowserEngine(
                 """.trimIndent(),
                 antinag,
             )
-            if (youtubeShield) {
-                runCatching { assets.open("web/youtube-shield.js").bufferedReader().use { it.readText() } }
-                    .getOrNull()?.let(parts::add)
-            }
             if (farbling) {
                 runCatching { assets.open("web/farble.js").bufferedReader().use { it.readText() } }
                     .getOrNull()?.let(parts::add)
             }
             return parts.joinToString("\n")
         }
+
+        fun buildYouTubeScript(context: Context): String? =
+            runCatching { context.assets.open("web/youtube-shield.js").bufferedReader().use { it.readText() } }.getOrNull()
     }
 }

@@ -110,6 +110,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.work)
     implementation(libs.androidx.webkit)
+    implementation(libs.androidx.fragment)
     implementation(libs.coroutines.android)
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

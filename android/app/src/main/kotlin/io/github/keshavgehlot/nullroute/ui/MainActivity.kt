@@ -11,25 +11,22 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -45,11 +42,13 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,15 +57,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 import androidx.core.content.ContextCompat
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.VpnState
+import io.github.keshavgehlot.nullroute.compliance.ComplianceOnboardingFlow
+import io.github.keshavgehlot.nullroute.compliance.ComplianceStore
 import io.github.keshavgehlot.nullroute.vpn.NullRouteVpnService
 
 class MainActivity : ComponentActivity() {
@@ -84,39 +82,42 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_REQUEST_START, false) == true) requestStart()
         setContent {
             NullRouteTheme {
-                var tab by rememberSaveable { mutableStateOf(0) }
-                val haze = remember { HazeState() }
-                val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                    // Screens draw edge to edge and scroll under the glass bar; the trailing
-                    // spacer each one adds (LocalNavClearance) keeps the last row reachable.
-                    CompositionLocalProvider(LocalNavClearance provides NavBarHeight + navInset + 24.dp) {
-                        AnimatedContent(
-                            targetState = tab,
-                            transitionSpec = {
-                                (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) +
-                                    slideInVertically(spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)) { it / 24 })
-                                    .togetherWith(fadeOut(spring(stiffness = Spring.StiffnessHigh)))
-                            },
-                            label = "tab",
-                        ) { t ->
-                            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).hazeSource(haze)) {
-                                val inner = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
-                                when (t) {
-                                    0 -> HomeScreen(app, inner, onStart = ::requestStart, onStop = ::stopVpn)
-                                    1 -> BrowserScreen(app, inner)
-                                    2 -> ActivityScreen(app, inner)
-                                    else -> SettingsScreen(app, inner)
+                val compliance = remember { ComplianceStore.get(applicationContext) }
+                val compSnap by compliance.state.collectAsState()
+                if (compSnap.needsOnboarding) {
+                    ComplianceOnboardingFlow(store = compliance)
+                } else {
+                    var tab by rememberSaveable { mutableStateOf(0) }
+                    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val t = LocalNullRouteTokens.current
+                    Box(Modifier.fillMaxSize().background(t.background)) {
+                        CompositionLocalProvider(LocalNavClearance provides NavBarHeight + navInset + 16.dp) {
+                            AnimatedContent(
+                                targetState = tab,
+                                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                label = "tab",
+                            ) { activeTab ->
+                                Box(Modifier.fillMaxSize().background(t.background)) {
+                                    val inner = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
+                                    when (activeTab) {
+                                        0 -> HomeScreen(app, inner, onStart = ::requestStart, onStop = ::stopVpn)
+                                        1 -> BrowserScreen(app, inner)
+                                        2 -> ActivityScreen(app, inner)
+                                        else -> SettingsScreen(app, inner)
+                                    }
                                 }
                             }
                         }
+                        DockedNavBar(
+                            selected = tab,
+                            onSelect = { tab = it },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .background(t.surface)
+                                .padding(bottom = navInset),
+                        )
                     }
-                    GlassNavBar(
-                        haze = haze,
-                        selected = tab,
-                        onSelect = { tab = it },
-                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navInset + 12.dp),
-                    )
                 }
             }
         }
@@ -124,7 +125,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
-        // singleTop: the widget's "Turn on" lands here when the app is already open.
         if (intent.getBooleanExtra(EXTRA_REQUEST_START, false)) requestStart()
     }
 
@@ -140,11 +140,17 @@ class MainActivity : ComponentActivity() {
 
     private fun startVpn() {
         app.vpnState.value = VpnState.Starting
-        startService(NullRouteVpnService.startIntent(this))
+        runCatching {
+            ContextCompat.startForegroundService(this, NullRouteVpnService.startIntent(this))
+        }.onFailure { err ->
+            app.vpnState.value = VpnState.Failed(err.message ?: "Could not start VPN service")
+        }
     }
 
     private fun stopVpn() {
-        startService(NullRouteVpnService.stopIntent(this))
+        runCatching {
+            startService(NullRouteVpnService.stopIntent(this))
+        }
     }
 
     companion object {
@@ -159,47 +165,42 @@ private val tabs = listOf(
     Triple("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
-/**
- * Floating pill nav bar (Material 3 Expressive "short" bar): the selected tab grows into a
- * labelled pill on a spring; the others stay icon-only so four tabs fit on a narrow phone.
- */
+/** Clean, docked industrial bottom navigation bar with hairline top divider and amber active rule. */
 @Composable
-private fun GlassNavBar(haze: HazeState, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
-    val shape = RoundedCornerShape(50)
-    Row(
-        modifier
-            .shadow(18.dp, shape, ambientColor = Color.Black.copy(alpha = 0.18f), spotColor = Color.Black.copy(alpha = 0.22f))
-            .liquidGlass(haze, shape, MaterialTheme.colorScheme.surfaceContainer)
-            .selectableGroup()
-            .height(NavBarHeight)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        tabs.forEachIndexed { i, (label, outlined, filled) ->
-            val on = i == selected
-            val bg by animateColorAsState(
-                if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
-                spring(stiffness = Spring.StiffnessMediumLow), label = "navbg",
-            )
-            val fg by animateColorAsState(
-                if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                label = "navfg",
-            )
-            Row(
-                Modifier
-                    .clip(shape)
-                    .background(bg)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) })
-                    .animateContentSize(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
-                    .heightIn(min = 48.dp)
-                    .padding(horizontal = if (on) 18.dp else 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(if (on) filled else outlined, contentDescription = if (on) null else label, tint = fg)
-                if (on) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, color = fg, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+private fun DockedNavBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+    val t = LocalNullRouteTokens.current
+    Column(modifier) {
+        HorizontalDivider(thickness = 1.dp, color = t.borderSubtle)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(NavBarHeight)
+                .selectableGroup()
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            tabs.forEachIndexed { i, (label, outlined, filled) ->
+                val on = i == selected
+                val fg by animateColorAsState(if (on) t.primaryText else t.textSecondary, label = "navFg")
+                val indicator by animateColorAsState(if (on) t.primary else Color.Transparent, label = "navInd")
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(8.dp))
+                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) })
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .width(24.dp)
+                            .height(2.dp)
+                            .background(indicator),
+                    )
+                    Icon(if (on) filled else outlined, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
+                    Text(label, color = fg, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
         }

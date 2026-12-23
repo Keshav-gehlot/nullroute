@@ -114,16 +114,43 @@ class BlocklistRepository(private val context: Context, private val settings: Se
         UpdateResult(true, count, version)
     }
 
-    private fun fetch(url: String): ByteArray {
-        val conn = URL(url).openConnection() as HttpURLConnection
+    private fun fetch(url: String, maxBytes: Int = MAX_DOWNLOAD_BYTES): ByteArray {
+        val parsed = URL(url)
+        if (!parsed.protocol.equals("https", ignoreCase = true)) {
+            throw IOException("Refusing non-HTTPS blocklist download: $url")
+        }
+        val conn = parsed.openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 30_000
+        conn.instanceFollowRedirects = true
         conn.setRequestProperty("User-Agent", "NullRoute-Android/${BuildConfig.VERSION_NAME}")
         try {
             if (conn.responseCode != 200) throw IOException("HTTP ${conn.responseCode} for $url")
-            return conn.inputStream.use { it.readBytes() }
+            val contentLength = conn.contentLengthLong
+            if (contentLength > maxBytes) {
+                throw IOException("Download exceeds limit ($contentLength bytes)")
+            }
+            return conn.inputStream.use { inp ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val n = inp.read(buf)
+                    if (n < 0) break
+                    total += n
+                    if (total > maxBytes) {
+                        throw IOException("Download exceeded $maxBytes bytes limit")
+                    }
+                    out.write(buf, 0, n)
+                }
+                out.toByteArray()
+            }
         } finally {
             conn.disconnect()
         }
+    }
+
+    private companion object {
+        const val MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
     }
 }

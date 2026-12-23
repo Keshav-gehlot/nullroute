@@ -156,7 +156,7 @@ fun GoogleAccountCard(modifier: Modifier = Modifier) {
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
+                        .clip(RoundedCornerShape(8.dp))
                         .background(if (current != null) cs.primary else cs.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -191,7 +191,7 @@ fun GoogleAccountCard(modifier: Modifier = Modifier) {
             if (account != null) {
                 OutlinedButton(
                     enabled = !busy,
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(8.dp),
                     onClick = {
                         busy = true
                         statusError = null
@@ -211,7 +211,7 @@ fun GoogleAccountCard(modifier: Modifier = Modifier) {
                 )
                 Button(
                     enabled = !busy,
-                    shape = RoundedCornerShape(50),
+                    shape = RoundedCornerShape(8.dp),
                     onClick = {
                         busy = true
                         statusError = null

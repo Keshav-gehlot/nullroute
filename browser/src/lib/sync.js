@@ -147,8 +147,12 @@ class SyncServer {
             this.applyMerged(merged);
             this.lastSyncAt = Date.now();
             this.lastPeer = String(remote.deviceName || 'Android device').slice(0, 64);
+            const respTs = String(Date.now());
+            const respBody = JSON.stringify(merged);
+            res.setHeader('X-NullRoute-Timestamp', respTs);
+            res.setHeader('X-NullRoute-Signature', signPayload(this.token, respTs, respBody));
             res.writeHead(200);
-            res.end(JSON.stringify(merged));
+            res.end(respBody);
           });
           return;
         }

@@ -137,7 +137,8 @@ class NullRouteVpnService : VpnService() {
     @Synchronized
     private fun establish() {
         val full = app.settings.current.fullTunnel
-        processor!!.anyResolver = full
+        val proc = processor ?: throw IllegalStateException("DNS processor not initialized")
+        proc.anyResolver = full
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(1500)
@@ -179,7 +180,7 @@ class NullRouteVpnService : VpnService() {
             isBlocked = { host -> processor?.matcher?.verdict(host)?.blocked == true },
             onBlocked = ::recordConnection,
         ).also { it.start() } else null
-        val newLoop = TunnelLoop(FileInputStream(newTun.fileDescriptor), processor!!, ::handle, relay)
+        val newLoop = TunnelLoop(FileInputStream(newTun.fileDescriptor), proc, ::handle, relay)
         loop = newLoop
         loopThread = Thread({
             try {
