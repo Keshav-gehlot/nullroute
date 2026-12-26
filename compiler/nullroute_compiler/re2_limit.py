@@ -4,10 +4,11 @@ Chromium compiles every declarativeNetRequest ``regexFilter`` with
 ``RE2::Options::set_max_mem(2 << 10)`` (2 KB; see
 ``extensions/browser/api/declarative_net_request/utils.cc`` and
 ``constants.h: kRegexMaxMemKb``).  ``RE2::Init`` hands two thirds of that
-budget to the forward program, and the compiler admits
-``(1365 - sizeof(Prog)) / sizeof(Inst)`` instructions, roughly 130 on 64-bit
-builds. Oversized regex rules are rejected by Chrome; the other rules in the
-ruleset can still load.
+budget to the forward program. Measured against Chromium 159 with
+``declarativeNetRequest.isRegexSupported`` (literals, ``.``, classes, counted
+repeats and alternations, growing one step at a time), the program may hold at
+most 113 instructions. Oversized regex rules are rejected by Chrome; the other
+rules in the ruleset can still load.
 
 This module estimates the forward program's instruction count without linking
 RE2.  It is deliberately conservative (``MAX_INSTRUCTIONS`` leaves a wide
@@ -26,9 +27,9 @@ except ImportError:  # pragma: no cover - Python 3.10
     import sre_constants as _sre_const
     import sre_parse as _sre_parse
 
-# Keep headroom below Chromium's per-regex 2 KB memory cap for estimator
-# uncertainty and RE2 implementation changes.
-MAX_INSTRUCTIONS = 120
+# A little below the measured cap of 113, for estimator uncertainty. The
+# extension's e2e test asks Chromium about every compiled regex rule.
+MAX_INSTRUCTIONS = 110
 
 _META = set(".*+?[](){}|^$\\")
 _QUANTIFIER = set("?*+{")
@@ -109,7 +110,7 @@ def _walk(data) -> tuple[int, bool]:
         elif op is _sre_const.NOT_LITERAL:
             total += 3
         elif op is _sre_const.ANY:
-            total += 1
+            total += 3  # [^\\n] is two byte ranges joined by an Alt
         elif op is _sre_const.IN:
             k = len(_class_ranges(av))
             total += 1 if k <= 1 else 2 * k - 1

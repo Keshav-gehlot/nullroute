@@ -35,18 +35,20 @@ RESOURCE_TYPES = {
     "other": "other",
 }
 
-# Options we understand but which carry no enforcement meaning for us.
-IGNORED_OPTIONS = {"match-case"}  # handled separately; listed for clarity
+# uBlock Origin's short names for options handled below.
+OPTION_ALIASES = {
+    "ghide": "generichide", "ehide": "elemhide", "doc": "document", "from": "domain",
+}
 
 # Options that change semantics in ways we cannot reproduce on all targets.
 UNSUPPORTED_OPTIONS = {
     "popup", "csp", "redirect", "redirect-rule", "queryprune",
     "rewrite", "header", "sitekey", "webrtc", "permissions", "replace",
     "cookie", "genericblock", "badfilter", "empty", "mp4", "inline-script",
-    "inline-font", "urltransform", "uritransform", "to", "from",
+    "inline-font", "urltransform", "uritransform", "to",
     "strict1p", "strict3p", "all", "ipaddress",
     "requestheader", "responseheader", "stealth", "jsonprune", "hls",
-    "urlskip", "reason", "ehide", "shide", "ghide", "doc",
+    "urlskip", "reason", "shide", "specifichide",
 }
 
 DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})*$")
@@ -290,13 +292,23 @@ def _parse_scriptlet(domains_spec: str, selector: str, exception: bool, line: st
 # --------------------------------------------------------------------------
 # Network filters
 # --------------------------------------------------------------------------
+_REGEX_END = re.compile(r"/\$(?=~?[a-z0-9_-]+(?:=|,|$))", re.I)
+
+
 def _find_options_sep(line: str) -> int:
     """Index of the '$' that starts the option list, or -1.
 
-    ABP rules: the last '$' that is followed by something option-like. A '$'
-    inside a regex literal pattern is never an options separator, but regex
-    patterns are rejected before we get here.
+    ABP rules: the last '$' that is followed by something option-like. For a
+    /regex/ pattern it is the first ``/$`` that leaves a valid regex behind it,
+    because an option value can hold a regex of its own (``header=etag:/x$/``).
     """
+    if line.startswith("/"):
+        for m in _REGEX_END.finditer(line, 1):
+            try:
+                re.compile(line[1:m.start()])
+            except re.error:
+                continue
+            return m.start() + 1
     idx = line.rfind("$")
     if idx <= 0:
         return -1 if idx == -1 else (0 if len(line) > 1 else -1)
@@ -339,6 +351,7 @@ def _parse_network(line: str, res: ParseResult) -> None:
         name_l = name.lower()
         neg = name_l.startswith("~")
         key = name_l[1:] if neg else name_l
+        key = OPTION_ALIASES.get(key, key)
         if key in RESOURCE_TYPES:
             (ex_rtypes if neg else rtypes).add(RESOURCE_TYPES[key])
         elif key in ("third-party", "3p"):

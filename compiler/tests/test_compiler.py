@@ -162,6 +162,30 @@ def test_re2_limit_fits_or_splits_literal_alternations():
     assert not any(re.search(piece, "https://outsider.example/ads") for piece in pieces)
 
 
+def test_re2_limit_matches_chromium_boundaries():
+    # Largest programs Chromium 159's isRegexSupported accepted / first it refused.
+    for refused in ("." * 38, "x.{37,}", "[a-f0-9]{38}", "^https?://.*" + "a" * 104):
+        assert not re2_limit.fits(refused), refused
+    for accepted in ("a" * 100, r"^https?:\/\/pov\.spectrum\.net\/[a-zA-Z0-9]{14,}\.js"):
+        assert re2_limit.fits(accepted), accepted
+
+
+def test_regex_pattern_with_regex_in_an_option_is_not_swallowed():
+    r = parse_abp([r'/^https:\/\/[a-z]{3}\.com\/a\.js$/$script,3p,match-case,header=etag:/^W\/"x"$/',
+                   r"/ads-\d+$/$script,3p"])
+    assert r.skipped["network:option:header"] == 1
+    assert [f.regex_pattern for f in r.network] == [r"ads-\d+$"]
+    assert r.network[0].resource_types == {"script"} and r.network[0].party == "third"
+
+
+def test_ublock_short_option_names():
+    r = parse_abp(["@@||a.com^$ghide", "@@||b.com^$ehide", "@@||c.com^$doc", "||t.com^$from=d.com"])
+    assert not {k: v for k, v in r.skipped.items() if k.startswith("network")}
+    ir, _ = cosmetic.build([], r.network)
+    assert ir["generichide"] == ["a.com"] and ir["elemhide"] == ["b.com"]
+    assert r.network[2].document and r.network[3].include_domains == {"d.com"}
+
+
 def test_chrome_splits_supported_regex_and_drops_oversized_one():
     branches = [f"host{i:03d}" for i in range(90)]
     pattern = r"^https://(?:" + "|".join(branches) + r")\.example/ads"
