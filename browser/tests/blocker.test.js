@@ -126,3 +126,11 @@ test('fromDir loads rules_*.json and tolerates a missing directory', () => {
   assert.equal(none.files, undefined);
   assert.equal(none.decide({ url: 'https://ads.example/a', resourceType: 'image' }).block, false);
 });
+
+test('uncommon methods fall under "other", as in Chrome', () => {
+  const only = new Blocker([{ id: 1, action: { type: 'block' }, condition: { urlFilter: '||dav.example^', requestMethods: ['other'] } }]);
+  const except = new Blocker([{ id: 2, action: { type: 'block' }, condition: { urlFilter: '||dav.example^', excludedRequestMethods: ['other'] } }]);
+  const ask = (b, method) => b.decide({ url: 'https://dav.example/x', method, resourceType: 'xhr' }).block;
+  assert.deepEqual([ask(only, 'PROPFIND'), ask(only, 'GET')], [true, false]);
+  assert.deepEqual([ask(except, 'PROPFIND'), ask(except, 'GET')], [false, true]);
+});

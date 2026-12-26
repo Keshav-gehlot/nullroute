@@ -181,7 +181,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
         if (n == 0) return
         tab.blocked += n
         for ((h, c) in hits) tab.hosts[h] = c.get()
-        browser.io { app.settings.addBlocked(n.toLong()) }
+        app.counter.add(n.toLong())
     }
 
     private fun popupsBlocked() = tab.popups
@@ -189,7 +189,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
     private fun blockedPopup(url: String) {
         tab.popups++
         hostile = true
-        browser.io { app.settings.addBlocked(1) }
+        app.counter.add(1)
         val h = hostOf(url).removePrefix("www.")
         // One offer per page. After that the counter is enough; nagging is what pop-ups do.
         if (tab.popups == 1 && h.isNotEmpty()) browser.snack = Snack("Blocked a pop-up from $h", "Open") {

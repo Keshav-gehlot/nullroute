@@ -64,8 +64,8 @@ fun NewTabPage(browser: Browser, onSearch: () -> Unit, open: (Screen) -> Unit) {
     val tick by app.logVersion.collectAsState()
     val settings by app.settings.state.collectAsState()
     val nf = remember { NumberFormat.getIntegerInstance() }
-    val total = remember(tick, tab.id) { app.settings.blockedTotal() }
-    val today = remember(tick, tab.id) { app.settings.blockedToday() }
+    val total = remember(tick, tab.id) { app.counter.total }
+    val today = remember(tick, tab.id) { app.counter.today }
 
     // Your own most-visited sites push the starters out one by one.
     val sites by produceState(Starters, tab.id, settings.bookmarks) {

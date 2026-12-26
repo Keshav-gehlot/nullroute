@@ -23,3 +23,11 @@ test('invalid persisted entries are discarded and invalid writes throw', () => {
   assert.throws(() => s.set('localhost', 'blocking', false));
   assert.throws(() => s.set('site.example', 'typo', false));
 });
+
+test('a switch never covers a public suffix', () => {
+  const s = new SiteShields(path.join(os.tmpdir(), `nr-shields-suffix-${process.pid}.json`));
+  assert.equal(s.forHost('shop.example.co.uk').site, 'example.co.uk');
+  assert.equal(s.forHost('www.example.com').site, 'example.com');
+  assert.throws(() => s.set('co.uk', 'blocking', false));
+  assert.deepEqual(clean({ 'co.uk': { blocking: false } }), {});
+});

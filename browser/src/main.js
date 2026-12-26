@@ -394,7 +394,8 @@ handle('shields:set', (site, key, value) => {
 handle('settings:get', () => settings.get());
 handle('settings:set', (key, value) => {
   const next = settings.set(key, value);
-  if (key === 'farbling' || key === 'youtubeShield') active()?.reload();
+  // These are applied when a page starts, so every open one has to start again.
+  if (key === 'farbling' || key === 'youtubeShield') for (const view of tabs.values()) if (!view.webContents.isDestroyed()) view.webContents.reload();
   pushState();
   return next;
 });

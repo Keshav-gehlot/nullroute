@@ -16,7 +16,6 @@ import io.github.keshavgehlot.nullroute.compliance.AppComplianceConfig
 import io.github.keshavgehlot.nullroute.ui.ThemeChoice
 import java.net.URI
 import java.security.KeyStore
-import java.time.LocalDate
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -307,35 +306,6 @@ class Settings(context: Context) {
     var vpnWanted: Boolean
         get() = prefs.getBoolean("vpn_wanted", false)
         set(v) = prefs.edit().putBoolean("vpn_wanted", v).apply()
-
-    /** Adds to the persisted counters, resetting "today" at local midnight. */
-    fun addBlocked(n: Long) {
-        if (n == 0L) return
-        val today = LocalDate.now().toEpochDay()
-        val sameDay = prefs.getLong("blocked_day", -1) == today
-        prefs.edit()
-            .putLong("blocked_day", today)
-            .putLong("blocked_today", (if (sameDay) prefs.getLong("blocked_today", 0) else 0) + n)
-            .putLong("blocked_total", prefs.getLong("blocked_total", 0) + n)
-            .putString("blocked_week", (week(today).toMutableList().apply { this[6] += n }).joinToString(",", "$today:"))
-            .apply()
-    }
-
-    /** Blocked per day for the last seven days, today last. */
-    fun blockedWeek(): List<Long> = week(LocalDate.now().toEpochDay())
-
-    private fun week(today: Long): List<Long> {
-        val saved = prefs.getString("blocked_week", null) ?: return List(7) { 0 }
-        val day = saved.substringBefore(':').toLongOrNull() ?: return List(7) { 0 }
-        val counts = saved.substringAfter(':').split(',').map { it.toLongOrNull() ?: 0 }
-        val gone = (today - day).coerceIn(0, 7).toInt()
-        return (counts + List(7) { 0L }).drop(gone).take(7)
-    }
-
-    fun blockedToday(): Long =
-        if (prefs.getLong("blocked_day", -1) == LocalDate.now().toEpochDay()) prefs.getLong("blocked_today", 0) else 0
-
-    fun blockedTotal(): Long = prefs.getLong("blocked_total", 0)
 
     companion object {
         private const val SYNC_WRAP_ALIAS = "nullroute_sync_token_wrap_v1"

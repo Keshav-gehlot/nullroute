@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.Log
 import androidx.work.Configuration
 import io.github.keshavgehlot.nullroute.data.AppResolver
+import io.github.keshavgehlot.nullroute.data.BlockCounter
 import io.github.keshavgehlot.nullroute.data.BlocklistRepository
 import io.github.keshavgehlot.nullroute.data.ListUpdateWorker
 import io.github.keshavgehlot.nullroute.data.Settings
@@ -35,6 +36,7 @@ sealed interface VpnState {
 /** Process-wide singletons. The VPN service and UI run in the same process. */
 class NullRouteApp : Application(), Configuration.Provider {
     lateinit var settings: Settings; private set
+    lateinit var counter: BlockCounter; private set
     lateinit var lists: BlocklistRepository; private set
     lateinit var apps: AppResolver; private set
     /** Open tabs and pages. Created on first use, so starting only the VPN never touches WebView. */
@@ -52,6 +54,7 @@ class NullRouteApp : Application(), Configuration.Provider {
         super.onCreate()
         NullRouteNative.install()
         settings = Settings(this)
+        counter = BlockCounter(this)
         lists = BlocklistRepository(this, settings)
         apps = AppResolver(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(

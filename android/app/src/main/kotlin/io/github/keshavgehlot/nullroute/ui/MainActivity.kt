@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity(), BrowserHost {
         super.onStop()
         if (!isChangingConfigurations) browser.active?.page?.onPause()
         browser.saveNow()
+        app.counter.save()
     }
 
     override fun onDestroy() {

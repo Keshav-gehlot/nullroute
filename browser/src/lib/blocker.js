@@ -33,6 +33,9 @@ const TYPE = {
   font: 'font', object: 'object', xhr: 'xmlhttprequest', ping: 'ping', cspReport: 'csp_report', media: 'media',
   webSocket: 'websocket', other: 'other',
 };
+// Methods a rule can name; anything else (PROPFIND, REPORT…) is Chrome's "other".
+const METHODS = new Set(['connect', 'delete', 'get', 'head', 'options', 'patch', 'post', 'put']);
+const methodOf = (m) => { const k = String(m || 'GET').toLowerCase(); return METHODS.has(k) ? k : 'other'; };
 const ACTION_RANK = { allow: 4, allowAllRequests: 3, block: 2, redirect: 1 }; // Chrome's order at equal priority
 
 function hostOf(url) {
@@ -174,7 +177,7 @@ class Blocker {
    */
   decide({ url, resourceType, initiatorUrl = '', method = 'GET' }) {
     if (!/^(https?|wss?):/i.test(url)) return { block: false, rule: null, action: null };
-    const req = { url, method: String(method || 'GET').toLowerCase(), type: TYPE[resourceType] || resourceType || 'other', host: hostOf(url), initiator: hostOf(initiatorUrl) };
+    const req = { url, method: methodOf(method), type: TYPE[resourceType] || resourceType || 'other', host: hostOf(url), initiator: hostOf(initiatorUrl) };
     let best = null;
     const candidates = new Set(this.genericRules);
     for (const host of [req.host, req.initiator]) {
@@ -207,4 +210,4 @@ class Blocker {
   }
 }
 
-module.exports = { Blocker, urlFilterRegex, siteOf, stripParams };
+module.exports = { Blocker, urlFilterRegex, siteOf, stripParams, isSuffix: (host) => MULTI_PART_SUFFIXES.has(host) };

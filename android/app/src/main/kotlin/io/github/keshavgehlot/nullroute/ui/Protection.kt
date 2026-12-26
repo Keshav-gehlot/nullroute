@@ -64,8 +64,8 @@ fun ProtectionScreen(app: NullRouteApp, onBack: () -> Unit, onToggle: (Boolean) 
     val ink = LocalInk.current
     val nf = remember { NumberFormat.getIntegerInstance() }
     val on = state == VpnState.Running
-    val today = remember(tick, on) { app.settings.blockedToday() }
-    val week = remember(tick, on) { app.settings.blockedWeek() }
+    val today = remember(tick, on) { app.counter.today }
+    val week = remember(tick, on) { app.counter.week() }
     val privateDns = remember(on) { AndroidSettings.Global.getString(context.contentResolver, "private_dns_mode") }
 
     Page("Protect other apps", onBack) {

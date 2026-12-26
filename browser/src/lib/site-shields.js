@@ -2,10 +2,11 @@
 // Profile-backed per-site switches. Shape follows extension/src/lib/shields.js
 // siteOverrides, while keeping browser-only switches explicit.
 const fs = require('fs');
+const { siteOf, isSuffix } = require('./blocker');
 
 const KEYS = ['blocking', 'cosmetic', 'scriptlets', 'fingerprinting', 'youtubeShield', 'httpsOnly', 'stripTrackingParams'];
 function validSite(site) {
-  return typeof site === 'string' && /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/.test(site) && !/^[\d.]+$/.test(site);
+  return typeof site === 'string' && !isSuffix(site) && /^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})+$/.test(site) && !/^[\d.]+$/.test(site);
 }
 function clean(data) {
   const out = {};
@@ -26,7 +27,7 @@ class SiteShields {
       const site = parts.slice(i).join('.');
       if (this.overrides[site]) return { site, ...this.overrides[site] };
     }
-    return { site: parts.slice(-2).join('.') };
+    return { site: siteOf(parts.join('.')) || '' }; // never a suffix such as co.uk, which would cover strangers' sites
   }
   set(site, key, value) {
     site = String(site || '').toLowerCase();
