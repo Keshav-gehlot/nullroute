@@ -59,13 +59,14 @@ class BlocklistRepository(private val context: Context, private val settings: Se
     }
 
     private var reputation: ReputationChecker? = null
+    private val reputationLock = Mutex() // its own, so it can load next to the host list
 
     /**
      * Phishing/malware reputation: a local hash-prefix set (bundled, refreshed
      * with the lists) plus shards fetched from the lists branch only on a
      * local prefix hit. Null if the data is missing.
      */
-    suspend fun reputationChecker(): ReputationChecker? = mutex.withLock {
+    suspend fun reputationChecker(): ReputationChecker? = reputationLock.withLock {
         reputation ?: withContext(Dispatchers.IO) {
             open("prefixes.rice")?.use { input ->
                 runCatching { ReputationChecker(PrefixSet.decode(input.readBytes()), ::fetchShard) }.getOrNull()
@@ -138,7 +139,8 @@ class BlocklistRepository(private val context: Context, private val settings: Se
             ready += tmp to File(dir, name)
         }
         for ((tmp, target) in ready) if (!tmp.renameTo(target)) throw IOException("Could not save ${target.name}")
-        mutex.withLock { blocked = null; dga = null; reputation = null }
+        mutex.withLock { blocked = null; dga = null }
+        reputationLock.withLock { reputation = null }
         val count = matcher().size
         settings.setListsUpdated(System.currentTimeMillis(), version)
         UpdateResult(true, count, version)

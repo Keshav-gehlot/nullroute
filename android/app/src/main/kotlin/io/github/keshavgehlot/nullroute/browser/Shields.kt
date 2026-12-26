@@ -2,6 +2,7 @@ package io.github.keshavgehlot.nullroute.browser
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.ServiceWorkerClient
 import android.webkit.ServiceWorkerController
@@ -17,11 +18,16 @@ import io.github.keshavgehlot.nullroute.core.ReputationChecker
 import io.github.keshavgehlot.nullroute.core.ReqType
 import io.github.keshavgehlot.nullroute.core.RequestRules
 import io.github.keshavgehlot.nullroute.core.Verdict
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /**
@@ -44,11 +50,22 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
     val trustedAnyway: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val once: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+    /** Opens once the rules are in memory. Until then the first page's requests wait rather than slip through. */
+    private val ready = CountDownLatch(1)
+    private fun await() { if (ready.count > 0) ready.await(4, TimeUnit.SECONDS) }
+
     suspend fun load() = withContext(Dispatchers.IO) {
-        runCatching { hosts = app.lists.matcher() }
-        runCatching { if (pack == null) pack = app.lists.rules() }
-        runCatching { threats = if (app.settings.current.reputation) app.lists.reputationChecker() else null }
-        Unit
+        val at = System.nanoTime()
+        fun CoroutineScope.part(what: String, read: suspend () -> Unit) = launch {
+            runCatching { read() }.onFailure { Log.e(TAG, "$what not loaded", it) }
+            Log.i(TAG, "$what after ${(System.nanoTime() - at) / 1_000_000} ms")
+        }
+        coroutineScope {
+            part("host list") { hosts = app.lists.matcher() }
+            part("page rules") { if (pack == null) pack = app.lists.rules() }
+            part("phishing list") { threats = if (app.settings.current.reputation) app.lists.reputationChecker() else null }
+        }
+        ready.countDown()
     }
 
     /** After a list update: drop the old rules and read the new ones. */
@@ -90,6 +107,7 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
 
     /** The listed name if this host is on a phishing or malware feed. May wait for one small download. */
     fun threat(host: String): String? {
+        await()
         val t = threats ?: return null
         if (host in once || hosts?.verdict(host) == Verdict.ALLOWED_BY_USER || !t.hasLocalHit(host)) return null
         return (t.check(host) as? ReputationChecker.Result.Listed)?.expression
@@ -105,6 +123,7 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
     /** The answer to give instead of going to the network, or null to let the request through. */
     fun intercept(url: String, request: WebResourceRequest, page: String, policy: Policy): WebResourceResponse? {
         if (!policy.shields || !url.startsWith("http")) return null
+        await()
         val headers = request.requestHeaders
         // The frame that asks. Referer is at least its origin; without one, the tab's own page.
         val from = hostOf(headers["Referer"] ?: page).ifEmpty { hostOf(page) }
@@ -171,6 +190,7 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
     inner class Bridge(private val policy: () -> Policy, private val count: (String) -> Unit, private val popups: () -> Int) {
         @JavascriptInterface
         fun rules(url: String?): String {
+            await()
             val p = policy()
             val host = hostOf(url.orEmpty())
             if (!p.shields || host.isEmpty() || hosts?.verdict(host) == Verdict.ALLOWED_BY_USER) return "null"
@@ -222,6 +242,7 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
 
     companion object {
         const val HTML = ReqType.FRAME
+        private const val TAG = "NullRoute"
         private val HOST_BLOCK = RequestRules.Decision(RequestRules.Action.BLOCK)
         private val YOUTUBE = Regex("""(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$""")
         private val SIGN_IN = listOf(

@@ -10,6 +10,7 @@ import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebStorage
+import android.webkit.WebView
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
+import io.github.keshavgehlot.nullroute.BuildConfig
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.data.PrivacyUrls
 import kotlinx.coroutines.CoroutineScope
@@ -80,6 +82,8 @@ class Tab(val id: Long, val private: Boolean, url: String = "", title: String = 
     internal var used = 0L
     /** Opened by a link in another app. Going back past its first page returns there. */
     var external = false
+    /** The tab whose page opened this one. Going back past the first page closes this tab and returns to it. */
+    internal var opener: Tab? = null
 
     val isNew get() = url.isEmpty()
     val host get() = hostOf(url)
@@ -128,6 +132,8 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     val active: Tab? get() = tabs.firstOrNull { it.id == activeId }
 
     init {
+        // Lets chrome://inspect and android/e2e look into pages. Never in a release build.
+        if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         restore()
         if (tabs.isEmpty()) newTab()
         shields.guardServiceWorkers()
@@ -137,7 +143,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     // ---- tabs ------------------------------------------------------------------------------
 
     fun newTab(input: String? = null, private: Boolean = false, background: Boolean = false, after: Tab? = null): Tab {
-        val tab = Tab(nextId++, private)
+        val tab = Tab(nextId++, private).also { it.opener = after }
         val at = after?.let { tabs.indexOf(it) + 1 }?.takeIf { it > 0 } ?: tabs.size
         tabs.add(at, tab)
         if (!background) select(tab)
@@ -150,6 +156,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     internal fun adopt(page: PageView, tab: Tab, url: String, after: Tab) {
         tab.url = url
         tab.page = page
+        tab.opener = after
         tabs.add(tabs.indexOf(after) + 1, tab)
         page.ready(url)
         select(tab)
@@ -252,6 +259,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
         val page = tab.page ?: return false
         if (page.canGoBack()) { page.goBack(); return true }
         if (tab.external) { close(tab, quiet = true); return false }
+        tab.opener?.takeIf { it in tabs }?.let { from -> close(tab, quiet = true); select(from); return true }
         if (!tab.isNew) { home(tab); return true }
         return false
     }
@@ -311,7 +319,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     fun clearData(pages: Boolean, cookies: Boolean, cache: Boolean) {
         if (pages) io { history.clear() }
         if (cookies) { CookieManager.getInstance().removeAllCookies(null); WebStorage.getInstance().deleteAllData() }
-        if (cache) (tabs.firstNotNullOfOrNull { it.page } ?: android.webkit.WebView(webContext)).clearCache(true)
+        if (cache) (tabs.firstNotNullOfOrNull { it.page } ?: WebView(webContext)).clearCache(true)
         snack = Snack("Browsing data cleared")
     }
 

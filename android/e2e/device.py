@@ -31,7 +31,7 @@ class Node:
         self.text, self.desc = a.get("text", ""), a.get("content-desc", "")
         self.id, self.cls = a.get("resource-id", ""), a.get("class", "")
         self.checked, self.enabled = a.get("checked") == "true", a.get("enabled") == "true"
-        self.clickable, self.selected = a.get("clickable") == "true", a.get("selected") == "true"
+        self.clickable, self.checkable = a.get("clickable") == "true", a.get("checkable") == "true"
         self.box = tuple(int(n) for n in re.findall(r"-?\d+", a.get("bounds", "[0,0][0,0]")))
 
     @property
@@ -77,6 +77,14 @@ class Device:
         self.tap_at(*n.center)
         return n
 
+    def gone(self, label: str, exact: bool = True, timeout: float = 10) -> bool:
+        end = time.time() + timeout
+        while self.find(label, exact, timeout=0):
+            if time.time() > end:
+                return False
+            time.sleep(0.3)
+        return True
+
     def labels(self) -> list[str]:
         return [v for n in self.nodes() for v in (n.text, n.desc) if v][:80]
 
@@ -108,6 +116,27 @@ class Device:
         sh(f"am force-stop {PKG}")
 
     # ---- page ----------------------------------------------------------------
+    def until(self, expression: str, url_part: str = "", timeout: float = 20):
+        """Waits until [expression] is true in the open page."""
+        end = time.time() + timeout
+        value = None
+        while time.time() < end:
+            try:
+                value = self.js(expression, url_part, timeout=5)
+                if value:
+                    return value
+            except (AssertionError, OSError, RuntimeError, IndexError, KeyError) as e:
+                value = e
+            time.sleep(0.4)
+        raise AssertionError(f"never true: {expression}; last {value!r}")
+
+    def tap_in_page(self, selector: str, url_part: str = "") -> None:
+        """A real finger tap on an element of the page."""
+        x, y = self.js(f"(() => {{ const r = document.querySelector({selector!r}).getBoundingClientRect(); "
+                       "const k = devicePixelRatio * visualViewport.scale; return [(r.x + r.width / 2) * k, (r.y + r.height / 2) * k]; })()", url_part)
+        web = next(n for n in self.nodes() if n.cls == "android.webkit.WebView")
+        self.tap_at(int(web.box[0] + x), int(web.box[1] + y))
+
     def js(self, expression: str, url_part: str = "", timeout: float = 20):
         """Evaluates [expression] in the open page (needs a debuggable build)."""
         import websocket  # pip install websocket-client
@@ -117,7 +146,7 @@ class Device:
         end = time.time() + timeout
         while True:
             pages = json.load(urllib.request.urlopen("http://127.0.0.1:9333/json", timeout=10))
-            hit = [p for p in pages if p.get("type") == "page" and url_part in p.get("url", "")]
+            hit = [p for p in pages if p.get("type") == "page" and url_part in p.get("url", "") and "webSocketDebuggerUrl" in p]
             if hit:
                 break
             if time.time() > end:

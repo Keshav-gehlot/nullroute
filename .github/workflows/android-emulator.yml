@@ -45,11 +45,11 @@ jobs:
           ram-size: 4096M
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: cd android/e2e && python3 baseline.py ../../out ../app/build/outputs/apk/debug/app-debug.apk 2>&1 | tee ../../out.log
+          script: cd android/e2e && NULLROUTE_APK=../app/build/outputs/apk/debug/app-debug.apk SHOTS=../../out python3 -m pytest -v --tb=short test_browser.py > ../../out.log 2>&1; adb logcat -d -t 3000 > ../../logcat.txt; tail -5 ../../out.log; ! grep -qE '^(FAILED|ERROR)' ../../out.log
       - name: Hand the screenshots over on a branch
         if: always()
         run: |
-          mkdir -p out && cp -f out.log out/ || true
+          mkdir -p out && cp -f out.log logcat.txt out/ || true
           cd out && git init -q -b ci-out && git config user.name ci && git config user.email ci@users.noreply.github.com
           git add -A && git commit -q -m "run ${{ github.run_id }}" --allow-empty
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-out
