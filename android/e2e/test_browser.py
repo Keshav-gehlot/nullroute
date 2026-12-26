@@ -97,6 +97,21 @@ def test_page_loads_and_fills_the_screen(phone, web):
     assert (page.box[3] - page.box[1]) / height > 0.82, page.box
 
 
+def test_the_bar_steps_aside_while_reading(phone, web):
+    visit(phone, "news.test/", "read")
+    def page():
+        return next(n for n in phone.nodes() if n.cls == "android.webkit.WebView").box
+    before = page()
+    for _ in range(2):
+        sh("input swipe 540 1700 540 700 300")
+        time.sleep(0.8)
+    assert page()[3] > before[3] + 60, "scrolling down gives the page the whole screen"
+    phone.shot("03-reading")
+    sh("input swipe 540 900 540 1700 300")
+    time.sleep(1)
+    assert page()[3] == before[3] and phone.find("Menu", timeout=3), "and scrolling up brings the bar back"
+
+
 def test_ads_never_leave_the_phone(phone, web):
     page = visit(phone, "news.test/", "ads", "window.app === 'ran' && document.readyState === 'complete'")
     time.sleep(1.5)
@@ -252,6 +267,18 @@ def test_http_only_sites_ask_first(phone, web):
 
 
 # ---- things a browser has ---------------------------------------------------------------------------------
+
+def test_full_screen_video(phone, web):
+    page = visit(phone, "video.test/", "video")
+    phone.tap_in_page("#go", page)
+    phone.until("!!document.fullscreenElement", page)
+    time.sleep(1)
+    assert phone.find("Menu", timeout=1) is None, "nothing over the video"
+    phone.shot("11-full-screen")
+    phone.back()
+    phone.until("!document.fullscreenElement", page)
+    assert phone.find("Menu", timeout=5) and shown_host(phone, "video.test")
+
 
 def test_downloads(phone, web):
     page = visit(phone, "news.test/", "file")

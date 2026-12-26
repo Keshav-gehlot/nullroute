@@ -80,6 +80,7 @@ PAGES = {
     "mixed.test": {"/": f"<!doctype html><title>Mixed</title>{STYLE}<h1>Fine page</h1><iframe src='https://badcert.test/' width=200 height=80></iframe><img src='https://badcert.test/x.gif'>"},
     "login.test": {"/": f"<!doctype html><title>Sign in</title>{STYLE}<h1>Sign in</h1><button id=go style='font-size:22px;padding:16px' onclick=\"window.open('https://{SIGN_IN}/o/oauth2/auth?x=1','_blank','width=500')\">Sign in with Google</button>"},
     "ask.test": {"/": f"<!doctype html><title>Ask</title>{STYLE}<h1>Ask</h1><button id=go style='font-size:22px;padding:16px' onclick=\"document.title = 'said ' + confirm('Delete the draft?')\">Ask me</button>"},
+    "video.test": {"/": f"<!doctype html><title>Video</title>{STYLE}<h1>Video</h1><div id=player style='background:#135;height:220px'><button id=go style='font-size:22px;padding:16px' onclick='player.requestFullscreen()'>Full screen</button></div>"},
     "store.test": {"/": f"<!doctype html><title>Store</title>{STYLE}<h1>Store</h1>"},
     SIGN_IN: {"/o/oauth2/auth": f"<!doctype html><title>Google sign-in</title>{STYLE}<h1>Choose an account</h1>"},
 }

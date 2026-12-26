@@ -60,7 +60,13 @@ jobs:
       - name: Unit tests (per-site controls, reputation, cross-site detector, browser stand-ins)
         run: node --test extension/tests/*.test.mjs android/web-tests/*.test.mjs
       - name: End-to-end tests
-        run: python -m pytest extension/tests android/web-tests -v
+        run: |
+          set +e
+          python -m pytest extension/tests android/web-tests -v --tb=short 2>&1 | tee e2e.log
+          status=${PIPESTATUS[0]}
+          # Failures on the pull request itself, not only deep in the log.
+          grep -E '^(FAILED|ERROR) ' e2e.log | head -15 | cut -c1-900 | sed 's/^/::error::/'
+          exit $status
       - name: Package
         run: cd extension && zip -r ../nullroute-chrome.zip manifest.json src rulesets icons -x 'src/**/*.test.*'
       - uses: actions/upload-artifact@v4
