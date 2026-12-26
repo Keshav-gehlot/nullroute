@@ -1,0 +1,67 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/runner/work/nullroute/nullroute/android/e2e
+collecting ... collected 25 items
+
+test_browser.py::test_page_loads_and_fills_the_screen PASSED             [  4%]
+test_browser.py::test_ads_never_leave_the_phone FAILED                   [  8%]
+test_browser.py::test_shields_can_be_switched_off_for_one_site PASSED    [ 12%]
+test_browser.py::test_typing_an_address_and_a_search PASSED              [ 16%]
+test_browser.py::test_back_and_links_in_new_tabs PASSED                  [ 20%]
+test_browser.py::test_a_link_from_another_app_returns_there PASSED       [ 24%]
+test_browser.py::test_pop_unders_and_click_layers PASSED                 [ 28%]
+test_browser.py::test_a_page_cant_send_the_tab_to_an_advertiser PASSED   [ 32%]
+test_browser.py::test_ad_blocker_checks_are_passed PASSED                [ 36%]
+test_browser.py::test_sign_in_windows_still_open PASSED                  [ 40%]
+test_browser.py::test_confirm_dialogs PASSED                             [ 44%]
+test_browser.py::test_a_bad_certificate_stops_the_page PASSED            [ 48%]
+test_browser.py::test_a_bad_certificate_inside_a_page_only_costs_that_part PASSED [ 52%]
+test_browser.py::test_http_only_sites_ask_first PASSED                   [ 56%]
+test_browser.py::test_downloads PASSED                                   [ 60%]
+test_browser.py::test_tab_grid_with_previews PASSED                      [ 64%]
+test_browser.py::test_menu_history_and_settings PASSED                   [ 68%]
+test_browser.py::test_find_in_page PASSED                                [ 72%]
+test_browser.py::test_private_tabs_leave_nothing PASSED                  [ 76%]
+test_browser.py::test_turning_the_phone_keeps_the_page PASSED            [ 80%]
+test_browser.py::test_tabs_come_back_after_the_app_was_killed PASSED     [ 84%]
+test_browser.py::test_dark_mode PASSED                                   [ 88%]
+test_browser.py::test_blocking_in_other_apps PASSED                      [ 92%]
+test_browser.py::test_start_up_and_memory 
+cold start ms: [2672, 2580, 2739, 2568, 2677, 2454] median 2626.0
+memory: TOTAL PSS:   123072
+12-26 21:05:11.438  7844  7900 I NullRoute: page rules after 166 ms
+12-26 21:05:11.482  7844  7899 I NullRoute: host list after 211 ms
+12-26 21:05:11.509  7844  7898 I NullRoute: phishing list after 237 ms
+12-26 21:05:17.248  7933  7988 I NullRoute: page rules after 221 ms
+12-26 21:05:17.270  7933  7987 I NullRoute: host list after 242 ms
+12-26 21:05:17.281  7933  7986 I NullRoute: phishing list after 253 ms
+PASSED                         [ 96%]
+test_browser.py::test_real_sites 
+ https://en.wikipedia.org/wiki/Black_hole_(networking) Shields on, 2 blocked
+
+ https://www.theguardian.com/international Shields on, 32 blocked
+
+ https://www.speedtest.net/ []
+FAILED                                  [100%]
+
+=================================== FAILURES ===================================
+________________________ test_ads_never_leave_the_phone ________________________
+test_browser.py:110: in test_ads_never_leave_the_phone
+    assert not [h for h in web.headers["news.test/"] if h.lower() == "x-requested-with"]
+E   AssertionError: assert not ['X-Requested-With']
+_______________________________ test_real_sites ________________________________
+test_browser.py:430: in test_real_sites
+    phone.open_url(url)
+device.py:113: in open_url
+    sh(f"am start -W -a android.intent.action.VIEW -d '{url}' -n {PKG}/.ui.MainActivity")
+device.py:25: in sh
+    return adb("shell", cmd, **kw)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+device.py:20: in adb
+    raise RuntimeError(f"adb {' '.join(args)}: {r.stderr.decode(errors='replace')[:400]}")
+E   RuntimeError: adb shell am start -W -a android.intent.action.VIEW -d 'https://m.youtube.com/' -n io.github.keshavgehlot.nullroute/.ui.MainActivity: adb: device 'emulator-5554' not found
+=========================== short test summary info ============================
+FAILED test_browser.py::test_ads_never_leave_the_phone - AssertionError: assert not ['X-Requested-With']
+FAILED test_browser.py::test_real_sites - RuntimeError: adb shell am start -W -a android.intent.action.VIEW -d 'https://m.youtube.com/' -n io.github.keshavgehlot.nullroute/.ui.MainActivity: adb: device 'emulator-5554' not found
+=================== 2 failed, 23 passed in 527.48s (0:08:47) ===================
