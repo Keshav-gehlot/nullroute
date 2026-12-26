@@ -1,0 +1,1 @@
+(function(){"use strict";const t=(()=>{let e="";for(let n=0;n<8;n++)e+=(Math.random()*65536+4096|0).toString(16).slice(-4);return e})(),r=class{static hashComponents(){return t}static load(){return Promise.resolve(new r)}get(){return Promise.resolve({visitorId:t})}};window.FingerprintJS=r})();

@@ -9,7 +9,8 @@
 // ever used as property paths or patterns — never evaluated as code.
 //
 // This file is concatenated with generated data by scripts/build.mjs; it
-// defines __nullrouteScriptlets(data) and nothing else globally.
+// defines __nullrouteScriptlets(data) and nothing else globally. The Android
+// app and the desktop browser build their page scripts from it too.
 
 /* eslint-disable no-new-func */
 function __nullrouteScriptlets(DATA) {
@@ -378,22 +379,38 @@ function __nullrouteScriptlets(DATA) {
   }
 
   // ---------------------------------------------------------------- dispatch
+  // Fixes this file doesn't implement come from uBlock Origin. Whoever assembles the page
+  // script puts ubo.js in place of the next line; nothing of it runs until a rule needs it.
+  /* __UBO__ */
+  let more = null;
+  const run = ([name, ...args]) => {
+    let fn = S[name];
+    if (!fn && typeof __nullrouteUbo === 'function') fn = (more ||= __nullrouteUbo())[name];
+    if (!fn) return;
+    try { fn(...args); } catch { /* one bad rule must not stop the rest */ }
+  };
+  if (DATA.calls) return void DATA.calls.forEach(run); // already resolved for this page
+
   const host = location.hostname;
   if (!host) return;
   const parts = host.split('.');
   const chain = parts.map((_, i) => parts.slice(i).join('.'));
+  // "name.*" rules cover a site under any ending: name.com, name.to, name.co.uk.
+  for (const d of [...chain]) {
+    const p = d.split('.');
+    if (p.length > 1) chain.push(`${p.slice(0, -1).join('.')}.*`);
+    if (p.length > 2 && p[p.length - 2].length <= 3) chain.push(`${p.slice(0, -2).join('.')}.*`);
+  }
   const disabled = new Set();
   for (const d of chain) for (const k of DATA.disabled[d] || []) disabled.add(k);
   if (disabled.has('*')) return;
   const seen = new Set();
   for (const d of chain) {
-    for (const [name, ...args] of DATA.byDomain[d] || []) {
-      const key = [name, ...args].join('|');
+    for (const call of DATA.byDomain[d] || []) {
+      const key = call.join('|');
       if (seen.has(key) || disabled.has(key)) continue;
       seen.add(key);
-      const fn = S[name];
-      if (!fn) continue;
-      try { fn(...args); } catch { /* one bad rule must not stop the rest */ }
+      run(call);
     }
   }
 }

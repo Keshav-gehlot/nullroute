@@ -5,7 +5,7 @@
 // Domains that have exceptions to generic selectors are excluded from that
 // stylesheet, and get a filtered copy injected here instead.
 
-import { parents } from './domains.js';
+import { parents, ruleKeys } from './domains.js';
 
 const CHUNK = 400;
 
@@ -35,7 +35,7 @@ export class CosmeticEngine {
 
     const out = new Set();
     const exc = new Set();
-    for (const d of chain) {
+    for (const d of ruleKeys(host)) {
       for (const s of this.specific[d] || []) out.add(s);
       for (const s of this.exceptions[d] || []) exc.add(s);
       for (const s of user.specific?.[d] || []) out.add(s);

@@ -1,0 +1,1 @@
+(function(){"use strict";const c=window,o=function(){}.bind(),t=c.apstag&&c.apstag._Q||[],i={_Q:t,fetchBids:function(n,s){typeof s=="function"&&s([])},init:o,setDisplayBids:o,targetingKeys:o};c.apstag=i,t.push=function(n,s){try{n==="f"&&i.fetchBids(...s)}catch(a){console.trace(a)}};for(const n of t)t.push(n)})();

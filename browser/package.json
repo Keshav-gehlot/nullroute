@@ -30,6 +30,7 @@
         "filter": [
           "lib/**",
           "scriptlets/library.js",
+          "scriptlets/ubo.js",
           "shields/farble.js",
           "shields/youtube-shield.js"
         ]

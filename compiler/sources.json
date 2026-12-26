@@ -81,6 +81,11 @@
       ]
     }
   ],
+  "publicSuffixes": {
+    "url": "https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat",
+    "license": "MPL-2.0",
+    "note": "Tells the Android browser where a site ends (bbc.co.uk) and a public suffix begins (co.uk)."
+  },
   "cnameTargets": {
     "url": "https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_original_trackers.txt",
     "license": "MIT",

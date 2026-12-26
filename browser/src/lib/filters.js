@@ -12,6 +12,7 @@ const EXT = process.resourcesPath && require('electron').app.isPackaged
   ? path.join(process.resourcesPath, 'extension', 'src')
   : path.join(__dirname, '..', '..', '..', 'extension', 'src');
 const SCRIPTLET_LIBRARY = path.join(EXT, 'scriptlets', 'library.js');
+const UBO_LIBRARY = path.join(EXT, 'scriptlets', 'ubo.js');
 const FARBLE_SCRIPT = path.join(EXT, 'shields', 'farble.js');
 const YT_SHIELD_SCRIPT = path.join(EXT, 'shields', 'youtube-shield.js');
 
@@ -32,6 +33,17 @@ const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); }
 function chainOf(host) {
   const parts = host.split('.');
   return parts.map((_, i) => parts.slice(i).join('.'));
+}
+
+/** chainOf() plus the "name.*" keys, as in the scriptlet library's own dispatcher. */
+function ruleKeysOf(host) {
+  const out = chainOf(host);
+  for (const d of [...out]) {
+    const p = d.split('.');
+    if (p.length > 1) out.push(`${p.slice(0, -1).join('.')}.*`);
+    if (p.length > 2 && p[p.length - 2].length <= 3) out.push(`${p.slice(0, -2).join('.')}.*`);
+  }
+  return out;
 }
 
 class PageFilters {
@@ -80,7 +92,7 @@ class PageFilters {
     }
     const byDomain = {};
     const disabled = {};
-    for (const d of chain) {
+    for (const d of ruleKeysOf(host)) {
       if (this.scriptlets.byDomain[d]) byDomain[d] = this.scriptlets.byDomain[d];
       if (this.scriptlets.disabled[d]) disabled[d] = this.scriptlets.disabled[d];
     }
@@ -98,7 +110,7 @@ function buildPreload() {
   const ytBody = unwrapIife(YT_SHIELD_SCRIPT, 'youtube-shield.js');
   return [
     fs.readFileSync(path.join(__dirname, '..', 'pages', 'preload.js'), 'utf8'),
-    fs.readFileSync(SCRIPTLET_LIBRARY, 'utf8'),
+    fs.readFileSync(SCRIPTLET_LIBRARY, 'utf8').replace('/* __UBO__ */', () => fs.readFileSync(UBO_LIBRARY, 'utf8')),
     `function __nullrouteFarble() {${farbleBody}\n}`,
     `function __nullrouteYtShield() {${ytBody}\n}`,
   ].join('\n') + '\n';

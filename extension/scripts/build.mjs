@@ -41,7 +41,8 @@ const cos = JSON.parse(readFileSync(join(src, 'cosmetic.json'), 'utf8'));
 const generic = new Set(cos.generic);
 const excluded = new Set([...cos.generichide, ...cos.elemhide]);
 for (const [domain, sels] of Object.entries(cos.exceptions)) {
-  if (sels.some(s => generic.has(s))) excluded.add(domain);
+  // "name.*" can't be a match pattern; the engine still applies those exceptions where it can.
+  if (!domain.endsWith('.*') && sels.some(s => generic.has(s))) excluded.add(domain);
 }
 // Every entry becomes a content-script match pattern; a single invalid one makes
 // Chrome reject the whole registration, so refuse to build rather than ship it.
@@ -63,7 +64,8 @@ const scData = existsSync(join(src, 'scriptlets.json'))
   ? JSON.parse(readFileSync(join(src, 'scriptlets.json'), 'utf8'))
   : { byDomain: {}, disabled: {} };
 const scDomains = Object.keys(scData.byDomain).filter(d => DOMAIN_RE.test(d)).sort();
-const library = readFileSync(join(ext, 'src', 'scriptlets', 'library.js'), 'utf8');
+const ubo = readFileSync(join(ext, 'src', 'scriptlets', 'ubo.js'), 'utf8');
+const library = readFileSync(join(ext, 'src', 'scriptlets', 'library.js'), 'utf8').replace('/* __UBO__ */', () => ubo);
 const scFile = `/* NullRoute scriptlets — generated, do not edit */\n${library}\n` +
   `__nullrouteScriptlets(${JSON.stringify({ byDomain: scData.byDomain, disabled: scData.disabled })});\n`;
 writeFileSync(join(out, 'scriptlets-main.js'), scFile);

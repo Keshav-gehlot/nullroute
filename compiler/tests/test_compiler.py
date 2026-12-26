@@ -45,7 +45,8 @@ def test_regex_filters_and_method_options_are_preserved_for_capable_targets():
     assert yt.request_methods == {"get"}
     assert yt.resource_types == {"xmlhttprequest"} and yt.party == "third"
     assert yt.include_domains == {"www.youtube.com"}
-    assert r.skipped["network:option:popup"] == 1
+    # Pop-ups and stand-ins are for the browser engine; a rule list can't express them.
+    assert [(f.popup, f.redirect) for f in r.engine_network] == [(True, None), (False, "noop.js")]
     dnr, _ = chrome.to_dnr(r.network)
     rule = next(x for x in dnr if "regexFilter" in x["condition"])
     assert rule["condition"]["requestMethods"] == ["get"]
@@ -344,7 +345,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
         "shop.com##+js(acs, document.createElement, /ad\\,block/)",
         "x.com##+js(trusted-replace-xhr-response, a, b)",   # unsupported -> skipped
         "##+js(aopr, foo)",                                  # generic -> skipped
-        "google.*##+js(aopr, foo)",                          # entity -> skipped
+        "google.*##+js(aopr, foo)",                          # any suffix -> kept apart
         "blog.com#@#+js()",                                  # disable all on blog.com
     ])
     names = [(s.name, s.args) for s in r.scriptlets]
@@ -355,7 +356,7 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
     assert ("abort-current-script", ("document.createElement", "/ad,block/")) in names
     assert r.skipped["scriptlet:unsupported"] == 1
     assert r.skipped["scriptlet:generic"] == 1
-    assert r.skipped["scriptlet:wildcard-domain"] == 1
+    assert [s.include_domains for s in r.entity_scriptlets] == [frozenset({"google.*"})]
     ir, stats = scriptlets.build(r.scriptlets)
     assert ir["byDomain"]["news.com"] == [["set-constant", "ads.enabled", "false"]]
     assert ir["disabled"]["m.news.com"] == ["set-constant|ads.enabled|false"]
