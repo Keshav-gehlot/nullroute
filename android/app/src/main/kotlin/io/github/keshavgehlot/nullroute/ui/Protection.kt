@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -52,7 +53,6 @@ import io.github.keshavgehlot.nullroute.vpn.NullRouteVpnService
 import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.TextStyle
-import java.util.Locale
 
 /** Blocking for every other app on the phone, through Android's local VPN. */
 @Composable
@@ -130,6 +130,7 @@ private fun WeekBars(week: List<Long>, on: Boolean, modifier: Modifier) {
     val ink = LocalInk.current
     val most = week.max().coerceAtLeast(1)
     val today = remember { LocalDate.now() }
+    val locale = LocalConfiguration.current.locales[0]
     Row(modifier.fillMaxWidth().height(92.dp).clearAndSetSemantics { contentDescription = "Last seven days: " + week.joinToString() }, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         week.forEachIndexed { i, n ->
             Column(Modifier.weight(1f).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -140,7 +141,7 @@ private fun WeekBars(week: List<Long>, on: Boolean, modifier: Modifier) {
                     )
                 }
                 Text(
-                    if (i == 6) "Today" else today.minusDays(6L - i).dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                    if (i == 6) "Today" else today.minusDays(6L - i).dayOfWeek.getDisplayName(TextStyle.SHORT, locale),
                     style = MaterialTheme.typography.labelSmall, color = if (on) ink.onAccentSoft else ink.text2, maxLines = 1, textAlign = TextAlign.Center, modifier = Modifier.wrapContentWidth(unbounded = true).padding(top = 6.dp),
                 )
             }

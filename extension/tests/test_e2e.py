@@ -231,21 +231,28 @@ def test_rules_for_a_name_cover_every_ending(browser):
 
 def test_matched_rules_counted_per_list(browser):
     ctx, sw, ext_id = browser
-    page = visit(ctx)
-    tab_id = sw.evaluate("chrome.tabs.query({url: 'http://news.test/*'}).then(t => t[t.length-1].id)")
-    # Chrome records matched rules asynchronously, so poll briefly.
-    for _ in range(20):
-        status = settings(ctx, ext_id, {"type": "getStatus", "tabId": tab_id, "url": PAGE})
-        if sum((status["counts"] or {}).values()) >= 4:
-            break
-        page.wait_for_timeout(250)
+    # Chrome records matched rules asynchronously and on a busy machine drops one made while
+    # the page is still being committed, so poll briefly and give it a second and third visit.
+    for _ in range(3):
+        page = visit(ctx)
+        tab_id = sw.evaluate("chrome.tabs.query({url: 'http://news.test/*'}).then(t => t[t.length-1].id)")
+        for _ in range(8):
+            status = settings(ctx, ext_id, {"type": "getStatus", "tabId": tab_id, "url": PAGE})
+            if sum((status["counts"] or {}).values()) >= 4:
+                break
+            page.wait_for_timeout(250)
+        else:
+            page.close()
+            continue
+        break
     # A URL listed by several rulesets is attributed to just one of them, so
     # check the lists that uniquely cover a fixture URL plus the total.
     assert status["counts"].get("ads", 0) >= 1      # AD_PATH
     assert status["counts"].get("privacy", 0) >= 1  # ANALYTICS
     assert sum(status["counts"].values()) >= 4
     assert status["allowlisted"] is False
-    page.close()
+    if not page.is_closed():
+        page.close()
 
 
 def test_site_allowlist(browser):

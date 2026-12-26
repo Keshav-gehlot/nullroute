@@ -131,6 +131,19 @@ jobs:
       - name: Lint
         working-directory: android
         run: ./gradlew :app:lintDebug
+      - name: Show what lint found
+        if: failure()
+        run: |
+          python3 - <<'EOF_LINT'
+          import pathlib, xml.etree.ElementTree as ET
+          report = pathlib.Path("android/app/build/reports/lint-results-debug.xml")
+          for issue in (ET.parse(report).getroot() if report.exists() else []):
+              where = issue.find("location")
+              file = where.get("file", "").split("/nullroute/nullroute/")[-1] if where is not None else ""
+              line = where.get("line", "1") if where is not None else "1"
+              level = "error" if issue.get("severity") in ("Error", "Fatal") else "notice"
+              print(f"::{level} file={file},line={line}::{issue.get('id')}: {issue.get('message')}")
+          EOF_LINT
       - uses: actions/upload-artifact@v4
         if: always()
         with:
