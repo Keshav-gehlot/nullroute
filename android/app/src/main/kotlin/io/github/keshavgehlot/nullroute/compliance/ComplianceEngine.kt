@@ -18,7 +18,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
-import java.security.SecureRandom
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -26,43 +25,30 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-data class DataCategory(
-    val name: String,
-    val purpose: String,
-    val legalBasis: String,
-    val storage: String,
-    val retention: String,
-    val thirdParties: String,
-)
-
-data class PermissionRationale(
-    val permission: String,
-    val title: String,
-    val why: String,
-    val requiredForCore: Boolean,
-)
+/** One kind of stored data. [kept] and [shared] finish the sentences "Kept…" and "Shared with…". */
+data class DataCategory(val name: String, val purpose: String, val kept: String, val shared: String)
 
 data class DocSection(val heading: String, val body: String)
 
 enum class ConsentPurpose(val title: String, val description: String, val optional: Boolean) {
     ESSENTIAL(
-        title = "Essential local processing",
-        description = "Strictly necessary local state required to run core features. Stored only on-device.",
+        title = "Needed to run",
+        description = "Your settings, rules and tabs, on this phone only.",
         optional = false,
     ),
     DIAGNOSTICS(
-        title = "Optional local diagnostics & error logs",
-        description = "Encrypted operational events and error metadata retained 30 days for troubleshooting.",
+        title = "Keep an error log",
+        description = "Notes what went wrong when protection, a list update or a page fails. Encrypted on this phone, gone after 30 days, never sent.",
         optional = true,
     ),
     ANALYTICS(
-        title = "Optional local usage analytics",
-        description = "Aggregate local feature counts stored on-device only. Never sold or sent to ad networks.",
+        title = "Usage counts",
+        description = "Not used by this version.",
         optional = true,
     ),
     BACKGROUND_SYNC(
-        title = "Optional scheduled background checks",
-        description = "Periodic WorkManager maintenance for retention pruning and health checks while battery permits.",
+        title = "Tidy the error log",
+        description = "Deletes old entries in the background.",
         optional = true,
     ),
 }
@@ -106,20 +92,7 @@ data class ComplianceSnapshot(
     val lastSyncAt: Long,
     val lastError: String?,
     val workerActive: Boolean,
-) {
-    val needsOnboarding: Boolean
-        get() = !onboardingComplete ||
-            acceptedPolicyVersion != AppComplianceConfig.POLICY_VERSION ||
-            acceptedTermsVersion != AppComplianceConfig.TERMS_VERSION
-
-    val optionalCollectionEnabled: Boolean
-        get() = consents[ConsentPurpose.DIAGNOSTICS] == true ||
-            consents[ConsentPurpose.ANALYTICS] == true ||
-            consents[ConsentPurpose.BACKGROUND_SYNC] == true
-
-    val pendingSyncCount: Int
-        get() = events.count { !it.synced }
-}
+)
 
 /** Hardware/Keystore-backed AES-256-GCM envelope for sensitive local compliance state. */
 private object KeystoreCipher {
@@ -304,35 +277,6 @@ class ComplianceStore private constructor(private val appContext: Context) {
         }
     }
 
-    fun stopAllOptionalCollection() {
-        val now = System.currentTimeMillis()
-        val prev = current
-        val nextConsents = prev.consents.toMutableMap().apply {
-            put(ConsentPurpose.DIAGNOSTICS, false)
-            put(ConsentPurpose.ANALYTICS, false)
-            put(ConsentPurpose.BACKGROUND_SYNC, false)
-        }
-        val entries = listOf(ConsentPurpose.DIAGNOSTICS, ConsentPurpose.ANALYTICS, ConsentPurpose.BACKGROUND_SYNC).map { p ->
-            ConsentAuditEntry(
-                purpose = p.name,
-                granted = false,
-                policyVersion = AppComplianceConfig.POLICY_VERSION,
-                noticeVersion = AppComplianceConfig.TERMS_VERSION,
-                timestamp = now,
-                withdrawnAt = now,
-                metadata = "withdraw_all_optional",
-            )
-        }
-        persist(
-            prev.copy(
-                consents = nextConsents,
-                auditLog = (entries + prev.auditLog).take(MAX_AUDIT),
-                workerActive = false,
-            ),
-        )
-        ComplianceWorker.cancel(appContext)
-    }
-
     /** Records an event strictly if the matching consent is granted, deduplicated within 5 minutes. */
     fun recordEvent(category: String, code: String, message: String, dedupeKey: String = "$category:$code") {
         val prev = current
@@ -388,14 +332,6 @@ class ComplianceStore private constructor(private val appContext: Context) {
         }
         val prunedAudit = prev.auditLog.filter { it.timestamp >= auditCutoff }
         persist(prev.copy(events = prunedEvents.take(MAX_EVENTS), auditLog = prunedAudit, lastSyncAt = now, lastError = null))
-    }
-
-    fun addCorrectionRequest(note: String) {
-        val clean = note.trim().take(500)
-        if (clean.isEmpty()) return
-        val prev = current
-        val req = CorrectionRequest(UUID.randomUUID().toString(), clean, System.currentTimeMillis())
-        persist(prev.copy(correctionRequests = (listOf(req) + prev.correctionRequests).take(25)))
     }
 
     fun eraseAllCollectedData() {
@@ -551,12 +487,6 @@ class ComplianceStore private constructor(private val appContext: Context) {
                 instance ?: ComplianceStore(context.applicationContext).also { instance = it }
             }
 
-        @Suppress("unused")
-        fun randomNonceHex(): String {
-            val b = ByteArray(16)
-            SecureRandom().nextBytes(b)
-            return b.joinToString("") { "%02x".format(it) }
-        }
     }
 }
 

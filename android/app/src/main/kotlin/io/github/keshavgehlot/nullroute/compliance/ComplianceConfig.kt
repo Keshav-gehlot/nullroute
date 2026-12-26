@@ -1,116 +1,59 @@
 package io.github.keshavgehlot.nullroute.compliance
 
-import android.Manifest
-import android.os.Build
-
 object AppComplianceConfig {
     const val APP_NAME = "NullRoute"
     const val PACKAGE_NAME = "io.github.keshavgehlot.nullroute"
-    const val POLICY_VERSION = "2026-12-23.1"
-    const val TERMS_VERSION = "2026-12-23.1"
+    const val POLICY_VERSION = "2026-12-27.1"
+    const val TERMS_VERSION = "2026-12-27.1"
     const val PREFS_KEY_ALIAS = "nullroute_compliance_aes_gcm_v1"
     const val WORK_NAME = "nullroute_compliance_maintenance"
     const val RETENTION_DIAGNOSTICS_DAYS = 30
     const val RETENTION_AUDIT_DAYS = 90
-    const val FOREGROUND_SERVICE_DESCRIPTION =
-        "Local DNS/SNI VPN firewall (VpnService, specialUse). Runs only when you tap Enable protection and shows a persistent notification."
 
     val dataCategories = listOf(
         DataCategory(
-            name = "DNS & Browser Filtering State",
-            purpose = "Block ad, tracker, and threat domains locally on-device; keep recent DNS lookup log in RAM only.",
-            legalBasis = "Contract / Legitimate Interest (core app function requested by user)",
-            storage = "RAM (query log) & private SharedPreferences (rules/bookmarks)",
-            retention = "RAM cleared on restart; user rules retained until deleted",
-            thirdParties = "None (optional DNS upstream selected by you receives allowed DNS lookups)",
+            "Browsing", "History, bookmarks, site icons, cookies and open tabs, so pages and suggestions work.",
+            kept = "until you clear it. Private tabs keep nothing.",
+            shared = "the sites you open. What you type goes to DuckDuckGo only if you turn suggestions on.",
         ),
         DataCategory(
-            name = "LAN Sync Snapshot (Optional)",
-            purpose = "Synchronize your rules, bookmarks, and shield preferences with your own Desktop browser over local Wi-Fi.",
-            legalBasis = "Explicit user action / consent",
-            storage = "Local disk on phone & your Desktop (HMAC-SHA256 authenticated)",
-            retention = "Until you delete rules/bookmarks or uninstall",
-            thirdParties = "None (zero cloud relay)",
+            "What other apps look up", "The names your apps ask for while protection is on, so they can be checked and listed under Activity.",
+            kept = "in memory only, until protection restarts.",
+            shared = "the DNS server you chose, for names that aren't blocked.",
         ),
         DataCategory(
-            name = "Operational Diagnostics (Opt-in)",
-            purpose = "Record anonymized service start/stop events, list update status, and error codes locally for troubleshooting.",
-            legalBasis = "Consent (GDPR Art. 6(1)(a) / DPDP Act s.6)",
-            storage = "Android Keystore AES-256-GCM encrypted local vault",
-            retention = "30 days rolling window, or immediately erased on withdrawal",
-            thirdParties = "None (no remote telemetry server is bundled in this build)",
+            "Your rules and settings", "Sites you blocked or allowed, and your switches.",
+            kept = "until you change them.",
+            shared = "your own computer, if you sync with it.",
         ),
         DataCategory(
-            name = "Optional Google Account Profile",
-            purpose = "Optional Credential Manager sign-in displaying name/email inside Settings.",
-            legalBasis = "Consent (optional; core app works 100% offline without sign-in)",
-            storage = "Private app SharedPreferences",
-            retention = "Until you tap Sign out",
-            thirdParties = "Google Identity (only if you initiate sign-in)",
+            "Error log", "What went wrong and when. Off unless you turn it on.",
+            kept = "encrypted, for 30 days. Turning it off deletes it.",
+            shared = "no one.",
+        ),
+        DataCategory(
+            "Google account", "Your name and email in Settings, if you sign in.",
+            kept = "until you sign out.",
+            shared = "Google.",
         ),
     )
-
-    val permissions: List<PermissionRationale>
-        get() = buildList {
-            if (Build.VERSION.SDK_INT >= 33) {
-                add(
-                    PermissionRationale(
-                        permission = Manifest.permission.POST_NOTIFICATIONS,
-                        title = "Notifications",
-                        why = "Required on Android 13+ to display the persistent local VPN protection status notification.",
-                        requiredForCore = false,
-                    ),
-                )
-            }
-        }
 
     val termsSections = listOf(
-        DocSection(
-            "1. Application Usage Terms",
-            "NullRoute is a local, on-device DNS/SNI filtering tool and private browser. Use it only on devices you own or are authorized to manage.",
-        ),
-        DocSection(
-            "2. User Responsibilities",
-            "You are responsible for custom allow/block rules, LAN sync pairing tokens, and verifying any websites you choose to visit or unblock.",
-        ),
-        DocSection(
-            "3. Service Limitations",
-            "Ad and tracker blocking relies on community filter lists (EasyList, EasyPrivacy, StevenBlack, HaGeZi) and client-side scriptlets. Some sites or server-side video ads may still display or change behavior over time.",
-        ),
-        DocSection(
-            "4. Acceptable Usage",
-            "Do not repurpose NullRoute to intercept third-party communications without authorization or violate applicable laws.",
-        ),
-        DocSection(
-            "5. Account & Termination",
-            "No account is required. You may stop using NullRoute, revoke permissions, erase local data, or uninstall the app at any time.",
-        ),
-        DocSection(
-            "6. Draft Notice (Legal Review Required)",
-            "These terms are a technical template for pre-production testing and must be reviewed and finalized with legal counsel (liability cap, jurisdiction, entity details) before public distribution.",
-        ),
+        DocSection("What it is", "NullRoute is a web browser and an on-device filter for ads, trackers and dangerous sites. Use it on devices you own or look after."),
+        DocSection("Your part", "You decide which sites to open, block or allow, and you're responsible for those choices. Keep your sync pairing code to yourself."),
+        DocSection("What it can't promise", "Blocking relies on public filter lists and page fixes. Some ads, mostly ones built into the video itself, can still appear, and a site may misbehave until you change its shield settings."),
+        DocSection("Fair use", "Don't use NullRoute to look into other people's traffic without their permission, or to break the law."),
+        DocSection("Stopping", "There is no account. You can erase your data or uninstall NullRoute at any time."),
+        DocSection("Licence", "NullRoute is free software under the GPL-3.0 and comes without any warranty."),
     )
 
+    // Before a public release: have both texts reviewed by a lawyer, and add the legal entity, its address and
+    // a grievance / data protection contact (GDPR Art. 13, DPDP Act s.8). See docs/RELEASE.md.
     val privacySections = listOf(
-        DocSection(
-            "What We Collect & Why",
-            "NullRoute is local-first. DNS lookup logs stay in RAM only. Optional diagnostic/analytics events (off by default) are stored strictly in an encrypted on-device vault using Android Keystore AES-256-GCM.",
-        ),
-        DocSection(
-            "Storage, Retention & International Transfers",
-            "Filter rules, bookmarks, consent records, and opt-in diagnostics remain on your device. No remote telemetry server is bundled. Optional DNS upstream queries and optional Google Sign-In contact the third-party provider you choose.",
-        ),
-        DocSection(
-            "GDPR & India DPDP Act 2023 Rights",
-            "You can review active consents, withdraw optional consent anytime, export a JSON copy of locally stored compliance data, log correction requests, and erase collected local data directly inside the Privacy Dashboard.",
-        ),
-        DocSection(
-            "Automated Decision-Making & Breach Handling",
-            "Heuristic DGA scoring runs locally on-device with no profiling or legal effects and can be toggled off. Security incidents affecting any future backend must follow GDPR 72-hour and DPDP breach-notification obligations.",
-        ),
-        DocSection(
-            "Grievance & DPO Contact (Pending Production Setup)",
-            "Before public release, populate your legal entity name, registered address, Data Protection Officer / Grievance Officer email, and verified DPDP Rules commencement checklist.",
-        ),
+        DocSection("What stays on this phone", "Pages you visit, bookmarks, site icons, open tabs, your rules and your settings. You can delete them at any time. Private tabs store none of it, and what other apps look up is only kept in memory."),
+        DocSection("What leaves it", "The sites you open, your search engine and your DNS server get what they need to answer you. Filter lists are downloaded from GitHub, which sees your IP address like any site would. When a site looks like one on the phishing list, a slice of that list is fetched to make sure: GitHub learns which of 4,096 slices, never the site's name. With \"Warn about dangerous sites\" on, Android also asks Google Safe Browsing, again with partial fingerprints instead of addresses."),
+        DocSection("Only if you ask for it", "Search suggestions send what you type to DuckDuckGo. Signing in contacts Google. Sync talks to your own computer over your Wi-Fi. All three are off until you use them."),
+        DocSection("No server, no profile", "NullRoute has no server that receives your data, no analytics and no advertising. The check for machine-made addresses scores the address on your phone, not you, and can be turned off."),
+        DocSection("Your rights", "Laws such as the GDPR and India's DPDP Act let you see, copy, correct and erase your data, and take back consent. You can do all of that yourself under Settings › Privacy and your data."),
     )
 }

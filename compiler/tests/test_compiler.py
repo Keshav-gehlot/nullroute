@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 
@@ -594,3 +595,30 @@ def test_dist_safari_lets_ad_loaders_through_last():
             assert any(re.search(r["trigger"]["url-filter"], url) for r in tail), (name, host)
         # A sibling ad server is NOT let through.
         assert not any(re.search(r["trigger"]["url-filter"], "https://tpc.googlesyndication.com/x") for r in tail)
+
+
+# ---------------------------------------------------------------- browser rule pack
+SAMPLE = Path(__file__).with_name("engine-sample.txt")
+PACK = Path(__file__).parents[2] / "android/core/src/test/resources/engine-sample.bin"
+
+
+def sample_pack():
+    from nullroute_compiler.targets import engine
+    r = parse_abp(SAMPLE.read_text(encoding="utf-8").splitlines())
+    ir, _ = cosmetic.build([*r.cosmetic, *r.entity_cosmetic], r.network, set())
+    return engine.build([*r.network, *r.engine_network], ir, [*r.scriptlets, *r.entity_scriptlets],
+                        "// a comment\ncom\nexample\nuk\nco.uk\n*.ck\n!www.ck\nblogspot.com\n")
+
+
+def test_rule_pack_matches_the_one_the_android_tests_read():
+    blob, stats = sample_pack()
+    if os.environ.get("UPDATE_PACK"):
+        PACK.parent.mkdir(parents=True, exist_ok=True)
+        PACK.write_bytes(blob)
+    assert blob == PACK.read_bytes(), "the pack format changed: rerun with UPDATE_PACK=1 and check FilterPackTest.kt"
+
+
+def test_plain_host_blocks_stay_out_of_the_rule_pack():
+    # They reach the app through the DNS list it already holds.
+    _, stats = sample_pack()
+    assert stats["in_blocklist"] == 1 and stats["filters"] >= 20

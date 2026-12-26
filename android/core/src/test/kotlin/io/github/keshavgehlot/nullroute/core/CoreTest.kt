@@ -1,8 +1,6 @@
 package io.github.keshavgehlot.nullroute.core
 
 import org.junit.jupiter.api.Test
-import java.io.BufferedReader
-import java.io.StringReader
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -174,8 +172,9 @@ class MatcherTest {
             not a domain!
             UPPER.Example.ORG.
         """.trimIndent()
-        val set = DomainMatcher.readList(BufferedReader(StringReader(text)))
-        assertEquals(setOf("ads.example.com", "tracker.example.net", "upper.example.org"), set)
+        val set = HostSet.read(text.byteInputStream())
+        assertEquals(3, set.size)
+        for (d in listOf("ads.example.com", "tracker.example.net", "upper.example.org")) assertTrue(set.has(d), d)
     }
 
     @Test

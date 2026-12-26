@@ -13,9 +13,6 @@
 // banners, newsletter pop-ups, login dialogs) are left alone. Runs in the
 // extension's isolated world and only on sites that aren't paused/allowed.
 (() => {
-  if (window.__nullrouteAntinag) return;
-  window.__nullrouteAntinag = true;
-
   const NAG = new RegExp([
     'ad[\\s-]?block', 'adblock', 'ad blocker', 'ad-blocker',
     'disable (?:your )?ad', 'turn off (?:your )?ad', 'deactivate (?:your )?ad', 'pause (?:your )?ad',
@@ -63,7 +60,6 @@
     }
   }
 
-  let removed = 0;
   function sweep() {
     if (!document.body) return;
     const candidates = new Set();
@@ -83,10 +79,8 @@
         if (sib !== wall && !textOf(sib) && covers(sib, 0.9)) sib.remove();
       }
       wall.remove();
-      removed++;
     }
     unlockPage();
-    document.documentElement.dataset.nullrouteNagsRemoved = String(removed);
   }
 
   let pending = false;

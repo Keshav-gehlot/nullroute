@@ -3,39 +3,13 @@ package io.github.keshavgehlot.nullroute.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -47,6 +21,9 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import io.github.keshavgehlot.nullroute.R
+import io.github.keshavgehlot.nullroute.ui.Ic
+import io.github.keshavgehlot.nullroute.ui.ItemRow
+import io.github.keshavgehlot.nullroute.ui.TextTap
 import kotlinx.coroutines.launch
 
 data class GoogleAccountProfile(
@@ -136,105 +113,26 @@ object GoogleOAuth {
     }
 }
 
+/** Optional, and only shows who you are: nothing in the app needs an account. */
 @Composable
-fun GoogleAccountCard(modifier: Modifier = Modifier) {
+fun GoogleAccountRow() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cs = MaterialTheme.colorScheme
     var account by remember { mutableStateOf(GoogleOAuth.savedAccount(context)) }
     var busy by remember { mutableStateOf(false) }
-    var statusError by remember { mutableStateOf<String?>(null) }
-
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = cs.surface,
-        border = BorderStroke(1.dp, cs.outlineVariant),
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val current = account
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (current != null) cs.primary else cs.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (current != null) {
-                        Text(
-                            current.displayName.take(1).uppercase(),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = cs.onPrimary,
-                        )
-                    } else {
-                        Icon(
-                            Icons.Outlined.AccountCircle,
-                            contentDescription = null,
-                            tint = cs.primary,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        current?.displayName ?: "Google Account",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        current?.email ?: "Optional Credential Manager sign-in",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant,
-                    )
-                }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val who = account
+    ItemRow(
+        who?.displayName ?: "Google account",
+        body = problem ?: who?.email ?: if (busy) "Signing in…" else "Not signed in. Nothing here needs it.",
+        icon = Ic.User,
+        trailing = { TextTap(if (who == null) "Sign in" else "Sign out", enabled = !busy) {
+            busy = true; problem = null
+            scope.launch {
+                if (who != null) { GoogleOAuth.signOut(context); account = null }
+                else GoogleOAuth.signIn(context).onSuccess { account = it }.onFailure { problem = it.message }
+                busy = false
             }
-
-            if (account != null) {
-                OutlinedButton(
-                    enabled = !busy,
-                    shape = RoundedCornerShape(8.dp),
-                    onClick = {
-                        busy = true
-                        statusError = null
-                        scope.launch {
-                            GoogleOAuth.signOut(context)
-                            account = null
-                            busy = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Sign out") }
-            } else {
-                Text(
-                    "All local DNS and browser filtering works completely offline without signing in.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = cs.onSurfaceVariant,
-                )
-                Button(
-                    enabled = !busy,
-                    shape = RoundedCornerShape(8.dp),
-                    onClick = {
-                        busy = true
-                        statusError = null
-                        scope.launch {
-                            val res = GoogleOAuth.signIn(context)
-                            res.onSuccess { account = it }
-                            res.onFailure { statusError = it.message }
-                            busy = false
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = cs.onPrimary)
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(if (busy) "Signing in…" else "Sign in with Google")
-                }
-            }
-            statusError?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = cs.error)
-            }
-        }
-    }
+        } },
+    )
 }

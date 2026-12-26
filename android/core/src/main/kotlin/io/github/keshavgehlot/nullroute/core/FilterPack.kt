@@ -469,16 +469,20 @@ class PageRules internal constructor(
 
         private fun sheet(ids: Sequence<Int>): String {
             val out = StringBuilder()
-            // One bad selector voids its whole rule, so rules stay short.
+            val alone = StringBuilder()
+            // One bad selector voids its whole rule, so rules stay short, and :has(), which
+            // WebViews before 105 don't know, gets a rule of its own.
             var n = 0
             for (id in ids) {
                 if (id in except) continue
+                val sel = String(selPool, selOff[id], selOff[id + 1] - selOff[id], Charsets.UTF_8)
+                if (":has(" in sel) { alone.append(sel).append(HIDE); continue }
                 if (n > 0) out.append(',')
-                out.append(String(selPool, selOff[id], selOff[id + 1] - selOff[id], Charsets.UTF_8))
+                out.append(sel)
                 if (++n == 64) { out.append(HIDE); n = 0 }
             }
             if (n > 0) out.append(HIDE)
-            return out.toString()
+            return out.append(alone).toString()
         }
     }
 

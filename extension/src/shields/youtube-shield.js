@@ -10,8 +10,6 @@
   'use strict';
   const host = (location.hostname || '').toLowerCase();
   if (!/(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/.test(host)) return;
-  if (window.__nullrouteYtShield) return;
-  window.__nullrouteYtShield = true;
 
   const AD_KEYS = [
     'adPlacements',
@@ -163,11 +161,11 @@
   `;
 
   function ensureStyle() {
-    if (document.getElementById('__nullroute-yt-css')) return;
+    if (document.getElementById('yt-s-css')) return;
     const parent = document.head || document.documentElement;
     if (!parent) return;
     const style = document.createElement('style');
-    style.id = '__nullroute-yt-css';
+    style.id = 'yt-s-css';
     style.textContent = YT_CSS;
     parent.appendChild(style);
   }

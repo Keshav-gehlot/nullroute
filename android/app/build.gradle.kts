@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-// Compiled lists come from the repo's filter compiler (../../dist/dns, ../../dist/rep).
+// Compiled lists come from the repo's filter compiler (../../dist), page scripts from the extension.
 val listsDir = rootProject.file("../dist/dns")
 val generatedAssets = layout.buildDirectory.dir("generated/lists")
 val syncLists by tasks.registering(Copy::class) {
@@ -23,7 +23,10 @@ val syncLists by tasks.registering(Copy::class) {
     }
     from(listsDir) { include("blocklist.txt", "allowlist.txt", "cname_targets.txt", "dga_model.txt", "compat.txt") }
     from(listsDir.resolve("../rep")) { include("prefixes.rice") }  // reputation prefix set (~3.7 MB)
-    from(listsDir.resolve("../web")) { include("generic.css", "generic-excluded.txt"); into("web") }  // NullRoute Browser
+    // For the browser: the compiled rules, and the page scripts it shares with the Chrome extension.
+    from(listsDir.resolve("../web")) { include("engine.bin"); into("web") }
+    from(rootProject.file("../extension/src/scriptlets")) { include("*.js"); into("web") }
+    from(rootProject.file("../extension/src/shields")) { include("*.js"); into("web") }
     into(generatedAssets.map { it.dir("lists") })
 }
 
@@ -43,8 +46,8 @@ android {
         applicationId = "io.github.keshavgehlot.nullroute"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
@@ -80,7 +83,9 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfigs.findByName("release")?.let { signingConfig = it }
+            // Without your own key (keystore.properties) a release build is signed with this computer's debug key:
+            // small and fast enough to use, but not something to publish.
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 
@@ -112,8 +117,6 @@ dependencies {
     implementation(project(":core"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
-    implementation(libs.androidx.lifecycle.runtime)
-    implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.work)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.fragment)
@@ -122,9 +125,6 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
-    implementation(libs.compose.icons)
-    implementation(libs.haze)
-    implementation(libs.haze.glass)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)

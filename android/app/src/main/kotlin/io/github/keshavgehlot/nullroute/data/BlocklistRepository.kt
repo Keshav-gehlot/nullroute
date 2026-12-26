@@ -4,6 +4,8 @@ import android.content.Context
 import io.github.keshavgehlot.nullroute.BuildConfig
 import io.github.keshavgehlot.nullroute.core.DgaDetector
 import io.github.keshavgehlot.nullroute.core.DomainMatcher
+import io.github.keshavgehlot.nullroute.core.FilterPack
+import io.github.keshavgehlot.nullroute.core.HostSet
 import io.github.keshavgehlot.nullroute.core.PrefixSet
 import io.github.keshavgehlot.nullroute.core.ReportSignatureVerifier
 import io.github.keshavgehlot.nullroute.core.ReputationChecker
@@ -29,11 +31,21 @@ import java.security.MessageDigest
  */
 class BlocklistRepository(private val context: Context, private val settings: Settings) {
     private val dir = File(context.filesDir, "lists").apply { mkdirs() }
+
+    init {
+        // An app update brings its own lists, newer than any downloaded before it.
+        val at = settings.current.listsUpdatedAt
+        if (at > 0 && at < runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)) {
+            dir.listFiles()?.forEach { it.delete() }
+            settings.setListsUpdated(0, null)
+        }
+    }
+
     private val mutex = Mutex()
-    private var blocked: Set<String>? = null
-    private var allowed: Set<String> = emptySet()
-    private var cnameTargets: Set<String> = emptySet()
-    private var compat: Set<String> = emptySet()
+    private var blocked: HostSet? = null
+    private var allowed = HostSet.EMPTY
+    private var cnameTargets = HostSet.EMPTY
+    private var compat = HostSet.EMPTY
 
     val domainCount: Int get() = blocked?.size ?: 0
 
@@ -67,17 +79,23 @@ class BlocklistRepository(private val context: Context, private val settings: Se
     suspend fun matcher(): DomainMatcher = mutex.withLock {
         val b = blocked ?: load().also { blocked = it }
         val s = settings.current
-        DomainMatcher(b, allowed, s.userBlocked, s.userAllowed, cnameTargets, compat)
+        DomainMatcher(b, allowed, HostSet.of(s.userBlocked), HostSet.of(s.userAllowed), cnameTargets, compat)
     }
 
-    private suspend fun load(): Set<String> = withContext(Dispatchers.IO) {
-        allowed = open("allowlist.txt")?.use { DomainMatcher.readList(it.bufferedReader()) } ?: emptySet()
+    private suspend fun load(): HostSet = withContext(Dispatchers.IO) {
+        fun read(name: String) = open(name)?.use(HostSet::read)
+        allowed = read("allowlist.txt") ?: HostSet.EMPTY
         // Trackers that hide behind CNAME aliases; consulted only for answers' CNAME targets.
-        cnameTargets = open("cname_targets.txt")?.use { DomainMatcher.readList(it.bufferedReader()) } ?: emptySet()
+        cnameTargets = read("cname_targets.txt") ?: HostSet.EMPTY
         // Ad loader hosts let through to avoid ad-blocker detection (compiler/data/antiadblock-compat.txt).
-        compat = open("compat.txt")?.use { DomainMatcher.readList(it.bufferedReader()) } ?: emptySet()
-        open("blocklist.txt")?.use { DomainMatcher.readList(it.bufferedReader()) }
-            ?: throw IOException("No blocklist bundled with the app")
+        compat = read("compat.txt") ?: HostSet.EMPTY
+        read("blocklist.txt") ?: throw IOException("No blocklist bundled with the app")
+    }
+
+    /** Compiled rules for the built-in browser. The bundled copy is the fallback if a download is unreadable. */
+    suspend fun rules(): FilterPack = withContext(Dispatchers.IO) {
+        File(dir, "engine.bin").takeIf { it.length() > 0 }?.let { f -> runCatching { FilterPack(f.readBytes()) }.getOrNull() }
+            ?: context.assets.open("lists/web/engine.bin").use { FilterPack(it.readBytes()) }
     }
 
     private fun open(name: String) = File(dir, name).takeIf { it.length() > 0 }?.inputStream()
@@ -101,22 +119,25 @@ class BlocklistRepository(private val context: Context, private val settings: Se
         if (version == settings.current.listsVersion && File(dir, "blocklist.txt").exists()) {
             return@withContext UpdateResult(false, domainCount, version)
         }
-        for ((path, name) in listOf("dns/blocklist.txt", "dns/allowlist.txt", "dns/cname_targets.txt",
-            "dns/dga_model.txt", "dns/compat.txt", "rep/prefixes.rice").map { it to it.substringAfter('/') }) {
+        // Everything is fetched and checked first, so a failure half-way never leaves a mix of old and new.
+        val ready = mutableListOf<Pair<File, File>>()
+        for (path in listOf("dns/blocklist.txt", "dns/allowlist.txt", "dns/cname_targets.txt", "dns/dga_model.txt",
+            "dns/compat.txt", "rep/prefixes.rice", "web/engine.bin")) {
+            val name = path.substringAfter('/')
             val expected = files.optString(path).ifEmpty { null } ?: continue
             val bytes = fetch(BuildConfig.LISTS_BRANCH_URL + path)
             val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
             if (!actual.equals(expected, ignoreCase = true)) throw IOException("Checksum mismatch for $name")
+            when (name) {
+                "prefixes.rice" -> runCatching { PrefixSet.decode(bytes) }.onFailure { throw IOException("Downloaded reputation data is corrupt") }
+                "engine.bin" -> runCatching { FilterPack(bytes) }.onFailure { throw IOException("Downloaded browser rules are corrupt") }
+                "blocklist.txt" -> HostSet.read(bytes.inputStream()).size.let { n -> if (n < 10_000) throw IOException("Downloaded list looks incomplete ($n domains)") }
+            }
             val tmp = File(dir, "$name.tmp")
             tmp.writeBytes(bytes)
-            if (name == "prefixes.rice") runCatching { PrefixSet.decode(bytes) }
-                .onFailure { throw IOException("Downloaded reputation data is corrupt") }
-            if (name == "blocklist.txt") {
-                val count = tmp.bufferedReader().use { DomainMatcher.readList(it).size }
-                if (count < 10_000) throw IOException("Downloaded list looks incomplete ($count domains)")
-            }
-            if (!tmp.renameTo(File(dir, name))) throw IOException("Could not save $name")
+            ready += tmp to File(dir, name)
         }
+        for ((tmp, target) in ready) if (!tmp.renameTo(target)) throw IOException("Could not save ${target.name}")
         mutex.withLock { blocked = null; dga = null; reputation = null }
         val count = matcher().size
         settings.setListsUpdated(System.currentTimeMillis(), version)

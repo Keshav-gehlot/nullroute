@@ -294,10 +294,11 @@ function __nullrouteScriptlets(DATA) {
         for (const path of prunePaths) deletePath(obj, path);
         return obj;
       };
+      const asked = new WeakMap(); // xhr -> address, out of the page's sight
       const matches = (xhr) => {
         if (!urlMatches) return true;
         urlMatches.lastIndex = 0;
-        return urlMatches.test(xhr.responseURL || xhr.__nullrouteRequestUrl || '');
+        return urlMatches.test(xhr.responseURL || asked.get(xhr) || '');
       };
       const rewriteText = (xhr, text) => {
         if (typeof text !== 'string' || !matches(xhr)) return text;
@@ -307,7 +308,7 @@ function __nullrouteScriptlets(DATA) {
       const nativeOpen = proto.open;
       proto.open = new Proxy(nativeOpen, {
         apply(target, thisArg, args) {
-          try { thisArg.__nullrouteRequestUrl = String(args[1] || ''); } catch { /* ignore */ }
+          try { asked.set(thisArg, String(args[1] || '')); } catch { /* ignore */ }
           return ReflectApply(target, thisArg, args);
         },
       });

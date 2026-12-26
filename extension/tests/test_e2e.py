@@ -180,13 +180,13 @@ def test_generic_cosmetic_hiding(browser):
     page.close()
 
 
-def _pick_specific_rule():
-    """A real site-specific EasyList rule with a plain .class or #id selector."""
+def _pick_specific_rule(any_ending=False):
+    """A real site-specific rule with a plain .class or #id selector; with any_ending, one written for `name.*`."""
     import re
     cos = json.loads((EXT / "rulesets" / "cosmetic.json").read_text())
     excluded = set(json.loads((EXT / "rulesets" / "generic-excluded.json").read_text()))
     for domain, sels in cos["specific"].items():
-        if domain.count(".") != 1 or domain in excluded or domain in cos["exceptions"]:
+        if domain.count(".") != 1 or domain in excluded or domain in cos["exceptions"] or domain.endswith(".*") != any_ending:
             continue
         for s in sels:
             if re.fullmatch(r"[.#][A-Za-z][\w-]{3,}", s) and s not in cos["generic"]:
@@ -213,6 +213,20 @@ def test_site_specific_cosmetic_hiding(browser):
     page = visit(ctx, "http://unrelated-site.test/dynamic.html")
     assert page.evaluate(display) == "block"
     page.close()
+
+
+def test_rules_for_a_name_cover_every_ending(browser):
+    """Streaming and torrent sites hop between endings; lists follow them with `name.*`."""
+    ctx, _, _ = browser
+    domain, selector = _pick_specific_rule(any_ending=True)
+    attr = f'class="{selector[1:]}"' if selector[0] == "." else f'id="{selector[1:]}"'
+    Recorder.dynamic = f'<!doctype html><div {attr}>ad</div>'.encode()
+    display = f"getComputedStyle(document.querySelector({json.dumps(selector)})).display"
+    name = domain[:-2]
+    for host, want in [(f"{name}.to", "none"), (f"www.{name}.co.uk", "none"), (f"not{name}.to", "block")]:
+        page = visit(ctx, f"http://{host}/dynamic.html")
+        assert page.evaluate(display) == want, (host, selector)
+        page.close()
 
 
 def test_matched_rules_counted_per_list(browser):
@@ -327,7 +341,7 @@ def _real_scriptlet(name, value=None):
     import re
     data = json.loads((EXT / "rulesets" / "scriptlets-main.js").read_text().rsplit("__nullrouteScriptlets(", 1)[1].rstrip(");\n"))
     for domain, entries in data["byDomain"].items():
-        if domain.count(".") != 1 or domain in data["disabled"]:
+        if domain.count(".") != 1 or domain in data["disabled"] or domain.endswith(".*"):
             continue
         for e in entries:
             if e[0] == name and re.fullmatch(r"[A-Za-z_$][\w$]*", e[1]) and (value is None or e[2:3] == [value]):

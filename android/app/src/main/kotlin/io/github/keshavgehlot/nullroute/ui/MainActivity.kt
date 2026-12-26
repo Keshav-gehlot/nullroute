@@ -1,137 +1,182 @@
 package io.github.keshavgehlot.nullroute.ui
 
 import android.Manifest
+import android.app.SearchManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ListAlt
-import androidx.compose.material.icons.automirrored.outlined.ListAlt
-import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.Shield
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import io.github.keshavgehlot.nullroute.NullRouteApp
 import io.github.keshavgehlot.nullroute.VpnState
-import io.github.keshavgehlot.nullroute.compliance.ComplianceOnboardingFlow
-import io.github.keshavgehlot.nullroute.compliance.ComplianceStore
+import io.github.keshavgehlot.nullroute.browser.Browser
+import io.github.keshavgehlot.nullroute.browser.BrowserHost
 import io.github.keshavgehlot.nullroute.vpn.NullRouteVpnService
 
-class MainActivity : ComponentActivity() {
+/** Pages that open over the browser. Back always leads one step up, and in the end to the page you were on. */
+enum class Screen {
+    PROTECTION, ACTIVITY, APPS, RULES, DNS, BOOKMARKS, HISTORY, DOWNLOADS,
+    SETTINGS, SEARCH, SHIELDS, SITES, APPEARANCE, COMPAT, COMPAT_APPS, LISTS, SYNC, PRIVACY, ABOUT,
+}
+
+class MainActivity : ComponentActivity(), BrowserHost {
     private val app by lazy { NullRouteApp.from(this) }
+    private val browser get() = app.browser
 
     private val vpnConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) startVpn()
-        else app.vpnState.value = VpnState.Failed("VPN permission is needed to filter DNS")
+        else app.vpnState.value = VpnState.Failed("Android's VPN permission is needed to filter other apps.")
     }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private var pendingFiles: ValueCallback<Array<Uri>>? = null
+    private val filePicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        pendingFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(r.resultCode, r.data))
+        pendingFiles = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (intent?.getBooleanExtra(EXTRA_REQUEST_START, false) == true) requestStart()
+        LocalProtection.toggle = { if (it) requestStart() else stopVpn() }
+        browser.webContext.baseContext = this
+        browser.host = this
+        if (savedInstanceState == null) handle(intent)
         setContent {
-            NullRouteTheme {
-                val compliance = remember { ComplianceStore.get(applicationContext) }
-                val compSnap by compliance.state.collectAsState()
-                if (compSnap.needsOnboarding) {
-                    ComplianceOnboardingFlow(store = compliance)
-                } else {
-                    var tab by rememberSaveable { mutableStateOf(0) }
-                    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val t = LocalNullRouteTokens.current
-                    Box(Modifier.fillMaxSize().background(t.background)) {
-                        CompositionLocalProvider(LocalNavClearance provides NavBarHeight + navInset + 16.dp) {
-                            AnimatedContent(
-                                targetState = tab,
-                                transitionSpec = { fadeIn() togetherWith fadeOut() },
-                                label = "tab",
-                            ) { activeTab ->
-                                Box(Modifier.fillMaxSize().background(t.background)) {
-                                    val inner = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)
-                                    when (activeTab) {
-                                        0 -> HomeScreen(app, inner, onStart = ::requestStart, onStop = ::stopVpn)
-                                        1 -> BrowserScreen(app, inner)
-                                        2 -> ActivityScreen(app, inner)
-                                        else -> SettingsScreen(app, inner)
-                                    }
-                                }
-                            }
-                        }
-                        DockedNavBar(
-                            selected = tab,
-                            onSelect = { tab = it },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .background(t.surface)
-                                .padding(bottom = navInset),
-                        )
-                    }
-                }
+            val settings by app.settings.state.collectAsState()
+            val private = browser.active?.private == true
+            LaunchedEffect(private) {
+                // Private pages don't belong in the recent-apps list or in screenshots.
+                if (private) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            NullRouteTheme(settings.theme, private) {
+                var agreed by remember { mutableStateOf(app.settings.agreed) }
+                if (agreed) App() else WelcomeScreen { agreed = true; app.agree() }
             }
         }
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
-        super.onNewIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_REQUEST_START, false)) requestStart()
+    @Composable
+    private fun App() {
+        var stack by rememberSaveable { mutableStateOf(listOf<Screen>()) }
+        val open: (Screen) -> Unit = { stack = stack + it }
+        val back: () -> Unit = { stack = stack.dropLast(1) }
+        val visit: (String) -> Unit = { url ->
+            stack = emptyList()
+            val tab = browser.active
+            if (tab != null && tab.isNew) browser.load(tab, url) else browser.newTab(url, private = tab?.private == true)
+        }
+        Box(Modifier.fillMaxSize().background(LocalInk.current.background)) {
+            BrowserScreen(browser, open)
+            if (stack.isNotEmpty()) BackHandler(onBack = back)
+            AnimatedContent(
+                stack, contentKey = { it.lastOrNull() }, label = "screen",
+                transitionSpec = {
+                    val deeper = targetState.size >= initialState.size
+                    (slideInHorizontally(tween(220)) { if (deeper) it / 6 else -it / 12 } + fadeIn(tween(160))) togetherWith
+                        (slideOutHorizontally(tween(200)) { if (deeper) -it / 12 else it / 6 } + fadeOut(tween(120)))
+                },
+            ) { s -> s.lastOrNull()?.let { Show(it, back, open, visit) } }
+        }
     }
 
+    @Composable
+    private fun Show(screen: Screen, back: () -> Unit, open: (Screen) -> Unit, visit: (String) -> Unit) {
+        val s by app.settings.state.collectAsState()
+        when (screen) {
+            Screen.PROTECTION -> ProtectionScreen(app, back, { if (it) requestStart() else stopVpn() }, open)
+            Screen.ACTIVITY -> ActivityScreen(app, back)
+            Screen.APPS -> AppPicker(app, "Apps to leave alone", "These apps use your normal DNS and aren't filtered. Useful when an app stops working.", back, s.excludedApps) { pkg, on ->
+                app.settings.setExcluded(pkg, on); NullRouteVpnService.restart(this)
+            }
+            Screen.RULES -> RulesScreen(app, back)
+            Screen.DNS -> DnsSettings(app, back)
+            Screen.BOOKMARKS -> BookmarksScreen(browser, back, visit)
+            Screen.HISTORY -> HistoryScreen(browser, back, visit)
+            Screen.DOWNLOADS -> DownloadsScreen(browser, back)
+            Screen.SETTINGS -> SettingsScreen(app, back, open)
+            Screen.SEARCH -> SearchSettings(app, back)
+            Screen.SHIELDS -> ShieldSettings(app, back, open)
+            Screen.SITES -> SitesScreen(app, back)
+            Screen.APPEARANCE -> AppearanceSettings(app, back)
+            Screen.COMPAT -> CompatSettings(app, back, open)
+            Screen.COMPAT_APPS -> AppPicker(app, "Avoid detection in", "These apps may load their ad loader, so they don't notice the blocker. The ads stay blocked.", back, s.compatApps) { pkg, on ->
+                app.settings.setCompatApp(pkg, on); NullRouteVpnService.reload(this)
+            }
+            Screen.LISTS -> ListsScreen(app, back)
+            Screen.SYNC -> SyncScreen(app, back)
+            Screen.PRIVACY -> PrivacyScreen(app, back)
+            Screen.ABOUT -> AboutScreen(app, back, visit)
+        }
+    }
+
+    // ---- links from other apps, launcher shortcuts ------------------------------------------
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handle(intent)
+    }
+
+    private fun handle(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(EXTRA_REQUEST_START, false)) requestStart()
+        val text = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_WEB_SEARCH -> intent.getStringExtra(SearchManager.QUERY)
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)?.let { t -> Regex("""https?://\S+""").find(t)?.value ?: t }
+            ACTION_NEW_TAB -> { browser.newTab(); null }
+            ACTION_NEW_PRIVATE_TAB -> { browser.newTab(private = true); null }
+            else -> null
+        }?.trim().orEmpty()
+        // Another app may hand over a web address or a search, and nothing else.
+        if (text.isEmpty() || (intent.action == Intent.ACTION_VIEW && !text.startsWith("http://", true) && !text.startsWith("https://", true))) return
+        val tab = browser.active
+        val into = if (tab != null && tab.isNew && !tab.private) tab.also { browser.load(it, text) } else browser.newTab(text)
+        into.external = intent.action == Intent.ACTION_VIEW
+    }
+
+    override fun chooseFiles(params: WebChromeClient.FileChooserParams, callback: ValueCallback<Array<Uri>>): Boolean {
+        pendingFiles?.onReceiveValue(null)
+        pendingFiles = callback
+        return runCatching { filePicker.launch(params.createIntent()) }.onFailure { pendingFiles = null }.isSuccess
+    }
+
+    override fun open(intent: Intent): Boolean = runCatching { startActivity(intent) }.isSuccess
+
+    // ---- phone-wide protection --------------------------------------------------------------
+
     private fun requestStart() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
         val consent = VpnService.prepare(this)
@@ -140,69 +185,33 @@ class MainActivity : ComponentActivity() {
 
     private fun startVpn() {
         app.vpnState.value = VpnState.Starting
-        runCatching {
-            ContextCompat.startForegroundService(this, NullRouteVpnService.startIntent(this))
-        }.onFailure { err ->
-            app.vpnState.value = VpnState.Failed(err.message ?: "Could not start VPN service")
-        }
+        runCatching { ContextCompat.startForegroundService(this, NullRouteVpnService.startIntent(this)) }
+            .onFailure { app.vpnState.value = VpnState.Failed(it.message ?: "Android didn't let the filter start.") }
     }
 
-    private fun stopVpn() {
-        runCatching {
-            startService(NullRouteVpnService.stopIntent(this))
-        }
+    private fun stopVpn() { runCatching { startService(NullRouteVpnService.stopIntent(this)) } }
+
+    // ---- lifecycle --------------------------------------------------------------------------
+
+    override fun onResume() { super.onResume(); browser.active?.page?.onResume() }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) browser.active?.page?.onPause()
+        browser.saveNow()
     }
+
+    override fun onDestroy() {
+        if (isFinishing && app.settings.current.closeOnExit) browser.forgetAll()
+        if (browser.host === this) { browser.host = null; browser.webContext.baseContext = applicationContext }
+        super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) { super.onTrimMemory(level); if (level >= TRIM_MEMORY_BACKGROUND) browser.rest(limit = 1) }
 
     companion object {
         const val EXTRA_REQUEST_START = "request_start"
-    }
-}
-
-private val tabs = listOf(
-    Triple("Protection", Icons.Outlined.Shield, Icons.Filled.Shield),
-    Triple("Browse", Icons.Outlined.Public, Icons.Filled.Public),
-    Triple("Activity", Icons.AutoMirrored.Outlined.ListAlt, Icons.AutoMirrored.Filled.ListAlt),
-    Triple("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
-)
-
-/** Clean, docked industrial bottom navigation bar with hairline top divider and amber active rule. */
-@Composable
-private fun DockedNavBar(selected: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
-    val t = LocalNullRouteTokens.current
-    Column(modifier) {
-        HorizontalDivider(thickness = 1.dp, color = t.borderSubtle)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(NavBarHeight)
-                .selectableGroup()
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            tabs.forEachIndexed { i, (label, outlined, filled) ->
-                val on = i == selected
-                val fg by animateColorAsState(if (on) t.primaryText else t.textSecondary, label = "navFg")
-                val indicator by animateColorAsState(if (on) t.primary else Color.Transparent, label = "navInd")
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .selectable(selected = on, role = Role.Tab, onClick = { onSelect(i) })
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .width(24.dp)
-                            .height(2.dp)
-                            .background(indicator),
-                    )
-                    Icon(if (on) filled else outlined, contentDescription = null, tint = fg, modifier = Modifier.size(20.dp))
-                    Text(label, color = fg, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                }
-            }
-        }
+        const val ACTION_NEW_TAB = "io.github.keshavgehlot.nullroute.NEW_TAB"
+        const val ACTION_NEW_PRIVATE_TAB = "io.github.keshavgehlot.nullroute.NEW_PRIVATE_TAB"
     }
 }

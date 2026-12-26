@@ -4,19 +4,26 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.util.Log
+import androidx.work.Configuration
 import io.github.keshavgehlot.nullroute.data.AppResolver
 import io.github.keshavgehlot.nullroute.data.BlocklistRepository
 import io.github.keshavgehlot.nullroute.data.ListUpdateWorker
 import io.github.keshavgehlot.nullroute.data.Settings
+import io.github.keshavgehlot.nullroute.browser.Browser
+import io.github.keshavgehlot.nullroute.compliance.ComplianceStore
+import io.github.keshavgehlot.nullroute.compliance.ConsentPurpose
 import io.github.keshavgehlot.nullroute.core.QueryLog
 import io.github.keshavgehlot.nullroute.ndk.NullRouteNative
 import io.github.keshavgehlot.nullroute.widget.StatusWidget
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface VpnState {
     data object Stopped : VpnState
@@ -26,15 +33,20 @@ sealed interface VpnState {
 }
 
 /** Process-wide singletons. The VPN service and UI run in the same process. */
-class NullRouteApp : Application() {
+class NullRouteApp : Application(), Configuration.Provider {
     lateinit var settings: Settings; private set
     lateinit var lists: BlocklistRepository; private set
     lateinit var apps: AppResolver; private set
+    /** Open tabs and pages. Created on first use, so starting only the VPN never touches WebView. */
+    val browser by lazy { Browser(this) }
     val queryLog = QueryLog(capacity = 500)
     val vpnState = MutableStateFlow<VpnState>(VpnState.Stopped)
 
     /** Bumped (throttled) whenever the query log changes so Compose can refresh. */
     val logVersion = MutableStateFlow(0L)
+
+    /** WorkManager opens its own database, so it starts on first use instead of before the first frame. */
+    override val workManagerConfiguration get() = Configuration.Builder().setMinimumLoggingLevel(Log.WARN).build()
 
     override fun onCreate() {
         super.onCreate()
@@ -48,7 +60,11 @@ class NullRouteApp : Application() {
                 setShowBadge(false)
             }
         )
-        ListUpdateWorker.schedule(this, settings.current.autoUpdate)
+        MainScope().launch {
+            delay(5_000)
+            withContext(Dispatchers.Default) { ListUpdateWorker.schedule(this@NullRouteApp, settings.current.autoUpdate) }
+        }
+        MainScope().launch { vpnState.collect { if (it is VpnState.Failed) note("protection", it.message) } }
         // Keep the home-screen widget in step with the tunnel; collectLatest + delay debounces log ticks.
         MainScope().launch {
             combine(vpnState, logVersion) { s, _ -> s }.collectLatest {
@@ -56,6 +72,23 @@ class NullRouteApp : Application() {
                 StatusWidget.refresh(this@NullRouteApp)
             }
         }
+    }
+
+    /** The welcome screen was accepted. The encrypted record is written in the background. */
+    fun agree() {
+        settings.agreed = true
+        MainScope().launch(Dispatchers.IO) {
+            runCatching {
+                val store = ComplianceStore.get(this@NullRouteApp)
+                fun had(p: ConsentPurpose) = store.current.consents[p] == true
+                store.completeOnboarding(had(ConsentPurpose.DIAGNOSTICS), had(ConsentPurpose.ANALYTICS), had(ConsentPurpose.BACKGROUND_SYNC))
+            }
+        }
+    }
+
+    /** One line for the error log, which only exists if the user turned it on. Never put a site's name in here. */
+    fun note(code: String, message: String) {
+        MainScope().launch(Dispatchers.IO) { runCatching { ComplianceStore.get(this@NullRouteApp).recordEvent("error", code, message) } }
     }
 
     companion object {
