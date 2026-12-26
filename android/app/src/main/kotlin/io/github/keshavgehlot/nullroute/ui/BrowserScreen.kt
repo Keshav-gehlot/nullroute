@@ -138,7 +138,7 @@ private class BrowserTab(
         onStandIn = { standIns++ },
         onStripped = { stripped += it },
         onUpgraded = { upgraded++ },
-        onSslBlocked = { host -> blockedSslHost = host },
+        onSslBlocked = { host -> blockedSslHost = host.ifBlank { null } },
     )
 }
 
