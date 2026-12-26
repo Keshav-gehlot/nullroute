@@ -159,6 +159,18 @@ class HostSetTest {
         for (d in listOf("a.com", "b.com", "end.com", "x_y.com", "d.com")) assertTrue(s.has(d), d)
     }
 
+    /** host-sample.bin is what the compiler writes for a.com and tracker.net; test_compiler.py checks that it still does. */
+    @Test
+    fun readsTheCompilersHashes() {
+        val bytes = java.io.File("../../compiler/tests/host-sample.bin").readBytes()
+        val s = HostSet.read(bytes.inputStream())
+        assertEquals(2, s.size)
+        assertTrue(s.covers("a.com") && s.covers("x.tracker.net") && !s.covers("b.com"))
+        assertFailsWith<IllegalArgumentException> { HostSet.read(bytes.copyOf(bytes.size - 3).inputStream()) }
+        val real = java.io.File("../../dist/dns/blocklist.bin")
+        if (real.exists()) assertEquals(HostSet.read(java.io.File("../../dist/dns/blocklist.txt").inputStream()).size, HostSet.read(real.inputStream()).size)
+    }
+
     @Test
     fun listsLongerThanTheFirstGuess() {
         val s = HostSet.read((1..200_000).joinToString("\n") { "host$it.example.org" }.byteInputStream())

@@ -27,7 +27,7 @@ STORY = "<p>" + "The quick brown fox jumps over the lazy dog. " * 12 + "</p>"
 ARTICLE = f"""<!doctype html><title>Morning briefing - News</title><meta name=theme-color content='#123456'>{STYLE}
 <h1>Morning briefing</h1><p id=links><a id=next href='https://news.test/two'>Next story</a> ·
 <a id=other target=_blank href='https://other.test/page'>Other site</a> · <a id=file href='https://news.test/report.pdf'>Report</a></p>
-<div class='adsbygoogle' id=slot style='height:250px;background:#fc0'>advert</div>
+<ins class='adsbygoogle' id=slot data-ad-client='ca-pub-1' data-ad-slot='1' style='display:block;height:250px;background:#fc0'>advert</ins>
 <script src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'></script>
 <script src='https://securepubads.g.doubleclick.net/tag/js/gpt.js'></script>
 <script src='https://www.googletagmanager.com/gtag/js?id=G-1'></script>

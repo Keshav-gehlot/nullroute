@@ -7,7 +7,8 @@ Outputs:
     dist/chrome/cosmetic.json          element-hiding data for the extension
     dist/chrome/rulesets.json          ruleset metadata (names, counts)
     dist/safari/<blocker>.json         WebKit content-blocker lists
-    dist/dns/blocklist.txt             one domain per line (Android sinkhole)
+    dist/dns/blocklist.txt             one domain per line (DNS sinkholes)
+    dist/dns/blocklist.bin             the same names, hashed and sorted for the Android app
     dist/dns/allowlist.txt
     dist/rep/...                       phishing/malware hash-prefix set + shards
     dist/report.json                   stats, list versions, sha256 of outputs
@@ -156,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     report["files"]["chrome/cosmetic.json"] = write_json(out / "chrome" / "cosmetic.json", cosmetic_ir)
 
     # ---- Rule pack for the Android browser ------------------------------------
-    # Plain host blocks reach the app through dns/blocklist.txt, so it needs the DNS sets only
+    # Plain host blocks reach the app through dns/blocklist.bin, so it needs the DNS sets only
     # for what a host name can't express.
     psl = fetch(config["publicSuffixes"]["url"], args.cache, args.offline, "public-suffixes")
     browser_sets = [parsed[rs["id"]] for rs in chrome_sets if rs in dns_sets]
@@ -246,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     header = [f"NullRoute DNS blocklist — generated {report['generatedAt']}",
               "Sources: " + ", ".join(s.get("url") or s["file"] for rs in dns_sets for s in rs["sources"])]
     report["files"]["dns/blocklist.txt"] = write_lines(out / "dns" / "blocklist.txt", block, header)
+    packed = engine.host_set(block)
+    (out / "dns" / "blocklist.bin").write_bytes(packed)
+    report["files"]["dns/blocklist.bin"] = hashlib.sha256(packed).hexdigest()
     report["files"]["dns/allowlist.txt"] = write_lines(out / "dns" / "allowlist.txt", allow, header)
     report["dns"] = dstats
 

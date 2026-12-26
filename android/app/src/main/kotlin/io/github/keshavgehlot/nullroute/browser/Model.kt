@@ -166,7 +166,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
 
     fun select(tab: Tab) {
         val old = active
-        if (old != null && old !== tab) old.page?.onPause()
+        if (old != null && old !== tab) { capture(); old.page?.onPause() }
         tab.used = ++clock
         activeId = tab.id
         wake(tab)
@@ -237,7 +237,8 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     fun toUrl(input: String): String {
         val t = input.trim()
         if (t.startsWith("http://", true) || t.startsWith("https://", true)) return t
-        if (!t.contains(' ') && LOOKS_LIKE_ADDRESS.matches(t) && shields.couldBeHost(hostOf("https://$t"))) return "https://$t"
+        // "node.js" is a search; "node.js/docs" or "printer.office/" is someone naming a place.
+        if (!t.contains(' ') && LOOKS_LIKE_ADDRESS.matches(t) && ('/' in t || shields.couldBeHost(hostOf("https://$t")))) return "https://$t"
         return app.settings.current.searchEngine.url + URLEncoder.encode(t, "UTF-8")
     }
 
@@ -310,9 +311,18 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
 
     fun preview(tab: Tab, bitmap: Bitmap) { tab.preview = bitmap.asImageBitmap() }
 
+    /** Something of ours is in front of the page: a sheet or the tab grid, or a page such as Settings. */
+    var overlayOpen = false
+    var screenOpen = false
+
+    /** Photographs the page for the tab grid just before it goes out of sight. */
+    fun capture() { val t = active; if (!overlayOpen && !screenOpen && t != null && !t.isNew && t.notice == null) t.page?.snapshot { } }
+
     // ---- data ------------------------------------------------------------------------------
 
-    internal fun io(block: () -> Unit) { scope.launch(Dispatchers.IO) { runCatching(block) } }
+    /** One at a time and in order: a page's title must not be saved before the visit it belongs to. */
+    private val disk = Dispatchers.IO.limitedParallelism(1)
+    internal fun io(block: () -> Unit) { scope.launch(disk) { runCatching(block) } }
 
     suspend fun icon(host: String): ImageBitmap? = withContext(Dispatchers.IO) { runCatching { history.icon(host)?.asImageBitmap() }.getOrNull() }
 

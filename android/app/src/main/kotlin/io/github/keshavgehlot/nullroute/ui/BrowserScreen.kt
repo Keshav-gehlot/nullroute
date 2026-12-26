@@ -44,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -100,6 +101,7 @@ fun BrowserScreen(browser: Browser, open: (Screen) -> Unit) {
     val density = LocalDensity.current
     var over by rememberSaveable { mutableStateOf(Over.NONE) }
     var finding by remember(tab.id) { mutableStateOf(false) }
+    SideEffect { browser.overlayOpen = over != Over.NONE }
 
     // ---- the bar steps aside while you read ----
     var barShown by remember(tab.id) { mutableStateOf(true) }
@@ -341,7 +343,7 @@ private fun FindBar(tab: Tab, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Snacks(browser: Browser) {
+fun Snacks(browser: Browser) {
     val ink = LocalInk.current
     val snack = browser.snack
     LaunchedEffect(snack) { if (snack != null) { delay(if (snack.action != null) 6000 else 3000); if (browser.snack == snack) browser.snack = null } }

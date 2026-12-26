@@ -10,7 +10,7 @@ into tokens, look each token up, and test only the handful of filters filed
 under it. Every filter is filed under the token least likely to turn up in
 real traffic, so a typical request tests a few filters out of ~25,000.
 
-Plain ``||host^`` blocks are NOT here. They are in dns/blocklist.txt, which
+Plain ``||host^`` blocks are NOT here. They are in dns/blocklist.bin, which
 the app already holds in memory for the VPN.
 
 Layout: ``NRE1``, section count, then (tag, offset, length) per section; all
@@ -333,6 +333,16 @@ def suffix_rules(psl: str) -> list[str]:
             except UnicodeError:
                 continue
     return out
+
+
+def host_set(names: Iterable[str]) -> bytes:
+    """dns/blocklist.bin: the names of blocklist.txt as sorted 64-bit hashes (HostSet.kt).
+
+    Reading 140,000 lines of text takes a phone up to seconds; copying this takes milliseconds,
+    and compressed inside the app both are about the same size.
+    """
+    hashes = array("q", sorted({h - (1 << 64) if h >> 63 else h for h in map(fnv64, names)}))
+    return b"NRH1" + struct.pack("<I", len(hashes)) + hashes.tobytes()
 
 
 def u32(values: Iterable[int]) -> bytes:

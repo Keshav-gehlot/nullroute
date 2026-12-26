@@ -622,3 +622,12 @@ def test_plain_host_blocks_stay_out_of_the_rule_pack():
     # They reach the app through the DNS list it already holds.
     _, stats = sample_pack()
     assert stats["in_blocklist"] == 1 and stats["filters"] >= 20
+
+
+def test_packed_hosts_match_the_ones_the_android_tests_read():
+    from nullroute_compiler.targets import engine
+    sample = Path(__file__).with_name("host-sample.bin")
+    blob = engine.host_set(["tracker.net", "a.com", "a.com"])
+    if os.environ.get("UPDATE_PACK"):
+        sample.write_bytes(blob)
+    assert blob == sample.read_bytes()

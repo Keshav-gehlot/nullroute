@@ -1,6 +1,8 @@
 package io.github.keshavgehlot.nullroute.core
 
 import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 /**
  * A large set of domain names, kept as sorted 64-bit hashes instead of strings: ~140,000 names
@@ -32,10 +34,14 @@ class HostSet private constructor(private val hashes: LongArray) {
         })
 
         /**
-         * Reads a list with one domain per line; "0.0.0.0 domain" lines and # comments are fine too.
-         * Anything that can't be a host name is skipped.
+         * Reads the compiler's ready-made hashes (dns/blocklist.bin), or a list with one domain per line;
+         * "0.0.0.0 domain" lines and # comments are fine too. Anything that can't be a host name is skipped.
          */
-        fun read(input: InputStream): HostSet {
+        fun read(source: InputStream): HostSet {
+            val input = source.buffered()
+            input.mark(4)
+            if (input.read() == 'N'.code && input.read() == 'R'.code && input.read() == 'H'.code && input.read() == '1'.code) return packed(input.readBytes())
+            input.reset()
             var out = LongArray(160_000)
             var n = 0
             val chunk = ByteArray(64 * 1024)
@@ -73,6 +79,15 @@ class HostSet private constructor(private val hashes: LongArray) {
             var kept = 0
             for (i in sorted.indices) if (i == 0 || sorted[i] != sorted[i - 1]) sorted[kept++] = sorted[i]
             return HostSet(if (kept == n) sorted else sorted.copyOf(kept))
+        }
+
+        private fun packed(rest: ByteArray): HostSet {
+            val buf = ByteBuffer.wrap(rest).order(ByteOrder.LITTLE_ENDIAN)
+            require(rest.size >= 4 && rest.size - 4 == buf.getInt(0) * 8) { "damaged host list" }
+            buf.position(4)
+            val hashes = LongArray(buf.getInt(0)).also { buf.asLongBuffer().get(it) }
+            for (i in 1 until hashes.size) require(hashes[i - 1] < hashes[i]) { "damaged host list" }
+            return HostSet(hashes)
         }
 
         private const val OFFSET = -0x340d631b7bdddcdbL

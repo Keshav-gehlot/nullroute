@@ -174,9 +174,16 @@ fun siteWord(host: String): String {
     return p.getOrNull(p.size - cut) ?: host
 }
 
+private val WELL_KNOWN = mapOf(
+    "duckduckgo" to "DuckDuckGo", "youtube" to "YouTube", "github" to "GitHub", "gitlab" to "GitLab", "linkedin" to "LinkedIn", "whatsapp" to "WhatsApp",
+    "stackoverflow" to "Stack Overflow", "bbc" to "BBC", "cnn" to "CNN", "imdb" to "IMDb", "nytimes" to "NY Times", "chatgpt" to "ChatGPT", "ndtv" to "NDTV",
+    "irctc" to "IRCTC", "leetcode" to "LeetCode", "geeksforgeeks" to "GeeksforGeeks", "hackerrank" to "HackerRank", "tryhackme" to "TryHackMe", "paypal" to "PayPal",
+)
+
 /** What people call a site. Page titles usually spell it out ("Tech news - The Verge"); its address doesn't. */
 fun siteName(host: String, title: String = ""): String {
     val word = siteWord(host)
+    WELL_KNOWN[word]?.let { return it }
     val key = word.filter { it.isLetterOrDigit() }
     return title.split(" - ", " | ", " – ", " — ", " · ", ": ").map { it.trim() }
         .firstOrNull { it.lowercase().filter(Char::isLetterOrDigit) == key } ?: word.replaceFirstChar { it.uppercase() }

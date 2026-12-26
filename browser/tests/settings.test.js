@@ -9,7 +9,7 @@ const { Settings, clean } = require('../src/lib/settings');
 test('settings use safe defaults and ignore malformed values', () => {
   assert.deepEqual(
     clean({ searchEngine: 'file', farbling: 'no', clearOnExit: 1, httpsOnly: 'yes', stripTrackingParams: 0, youtubeShield: null }),
-    { searchEngine: 'duckduckgo', farbling: true, clearOnExit: false, httpsOnly: true, stripTrackingParams: true, youtubeShield: true },
+    { searchEngine: 'duckduckgo', farbling: true, clearOnExit: false, httpsOnly: true, stripTrackingParams: true, youtubeShield: true, autoUpdate: true },
   );
 });
 
@@ -31,6 +31,7 @@ test('preferences persist and drive the selected search URL', () => {
     httpsOnly: false,
     stripTrackingParams: false,
     youtubeShield: false,
+    autoUpdate: true,
     thirdPartyCookies: true,
   });
 });

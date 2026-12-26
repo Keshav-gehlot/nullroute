@@ -90,7 +90,7 @@ class BlocklistRepository(private val context: Context, private val settings: Se
         cnameTargets = read("cname_targets.txt") ?: HostSet.EMPTY
         // Ad loader hosts let through to avoid ad-blocker detection (compiler/data/antiadblock-compat.txt).
         compat = read("compat.txt") ?: HostSet.EMPTY
-        read("blocklist.txt") ?: throw IOException("No blocklist bundled with the app")
+        read("blocklist.bin") ?: throw IOException("No blocklist bundled with the app")
     }
 
     /** Compiled rules for the built-in browser. The bundled copy is the fallback if a download is unreadable. */
@@ -117,12 +117,12 @@ class BlocklistRepository(private val context: Context, private val settings: Se
         val report = JSONObject(String(reportBytes, Charsets.UTF_8))
         val version = report.getString("generatedAt")
         val files = report.getJSONObject("files")
-        if (version == settings.current.listsVersion && File(dir, "blocklist.txt").exists()) {
-            return@withContext UpdateResult(false, domainCount, version)
-        }
+        // Same format and time zone on both sides, so comparing the text compares the dates.
+        val bundled = runCatching { context.assets.open("lists/report.json").bufferedReader().use { JSONObject(it.readText()).getString("generatedAt") } }.getOrDefault("")
+        if (version <= maxOf(bundled, settings.current.listsVersion.orEmpty())) return@withContext UpdateResult(false, domainCount, version)
         // Everything is fetched and checked first, so a failure half-way never leaves a mix of old and new.
         val ready = mutableListOf<Pair<File, File>>()
-        for (path in listOf("dns/blocklist.txt", "dns/allowlist.txt", "dns/cname_targets.txt", "dns/dga_model.txt",
+        for (path in listOf("dns/blocklist.bin", "dns/allowlist.txt", "dns/cname_targets.txt", "dns/dga_model.txt",
             "dns/compat.txt", "rep/prefixes.rice", "web/engine.bin")) {
             val name = path.substringAfter('/')
             val expected = files.optString(path).ifEmpty { null } ?: continue
@@ -132,12 +132,13 @@ class BlocklistRepository(private val context: Context, private val settings: Se
             when (name) {
                 "prefixes.rice" -> runCatching { PrefixSet.decode(bytes) }.onFailure { throw IOException("Downloaded reputation data is corrupt") }
                 "engine.bin" -> runCatching { FilterPack(bytes) }.onFailure { throw IOException("Downloaded browser rules are corrupt") }
-                "blocklist.txt" -> HostSet.read(bytes.inputStream()).size.let { n -> if (n < 10_000) throw IOException("Downloaded list looks incomplete ($n domains)") }
+                "blocklist.bin" -> HostSet.read(bytes.inputStream()).size.let { n -> if (n < 10_000) throw IOException("Downloaded list looks incomplete ($n domains)") }
             }
             val tmp = File(dir, "$name.tmp")
             tmp.writeBytes(bytes)
             ready += tmp to File(dir, name)
         }
+        if (ready.none { it.second.name == "blocklist.bin" }) throw IOException("The published lists are from an older version")
         for ((tmp, target) in ready) if (!tmp.renameTo(target)) throw IOException("Could not save ${target.name}")
         mutex.withLock { blocked = null; dga = null }
         reputationLock.withLock { reputation = null }

@@ -31,6 +31,7 @@ function monogramFor(tab) {
 function syncChromeOffsets() {
   const top = 82 + (bookmarksBarOpen ? 30 : 0) + (findOpen ? 40 : 0);
   $('newtab').style.top = `${top}px`;
+  $('failure').style.top = `${top}px`;
   for (const p of document.querySelectorAll('.panel')) p.style.top = `${top}px`;
 }
 
@@ -77,15 +78,31 @@ function render(state) {
   const blocked = $('blocked');
   const totalSaved = cur.blocked + (cur.stripped || 0);
   blocked.textContent = String(totalSaved);
-  blocked.setAttribute('aria-label', `${cur.blocked} blocked, ${cur.stripped || 0} tracking params stripped`);
+  blocked.setAttribute('aria-label', `${cur.blocked} request${cur.blocked === 1 ? '' : 's'} blocked`
+    + (cur.stripped ? `, ${cur.stripped} tracking parameter${cur.stripped === 1 ? '' : 's'} removed` : ''));
   const sBtn = $('shields-btn');
   sBtn.classList.toggle('some', totalSaved > 0);
   sBtn.classList.toggle('off', cur.shields?.blocking === false);
 
   const isBlank = !cur.url || cur.url === 'about:blank';
-  $('newtab').hidden = !isBlank || !!currentPanel;
+  const f = cur.failed;
+  $('newtab').hidden = !isBlank || !!currentPanel || !!f;
+  $('failure').hidden = !f || !!currentPanel;
+  if (f) showFailure(f);
   if (!editing) address.value = isBlank ? '' : cur.url;
   document.title = `${cur.title} — NullRoute Browser`;
+}
+
+function showFailure(f) {
+  let host = '';
+  try { host = new URL(f.url).hostname.replace(/^www\./, ''); } catch { /* no address */ }
+  const why = {
+    '-105': 'No site was found at that address. Check the spelling.', '-106': 'You are offline. Check your connection, then try again.',
+    '-118': 'It took too long to answer. It may be busy or down.', '-102': 'The site refused the connection. It may be down.',
+  }[f.code] || (f.code <= -200 && f.code > -300 ? "Its certificate can't be trusted. Someone could be pretending to be this site, so it wasn't opened." : null);
+  $('failure-title').textContent = f.hung ? "This page isn't responding" : f.crashed ? 'This page stopped working' : `${host || 'The page'} didn't load`;
+  $('failure-text').textContent = f.hung ? 'You can wait for it, or start it again.' : f.crashed ? f.description : why || `Something went wrong on the way (${f.description}).`;
+  $('failure-retry').textContent = f.hung ? 'Start again' : 'Try again';
 }
 
 function renderBookmarks(list) {
@@ -158,7 +175,8 @@ async function openPanel(name) {
   }
   await window.nr.panel(!!currentPanel);
   const cur = tabs.find((t) => t.active);
-  $('newtab').hidden = !cur || (cur.url && cur.url !== 'about:blank') || !!currentPanel;
+  $('newtab').hidden = !cur || (cur.url && cur.url !== 'about:blank') || !!currentPanel || !!cur.failed;
+  $('failure').hidden = !cur?.failed || !!currentPanel;
   if (currentPanel === 'history') { await fillHistory(); $('history-q').focus(); }
   if (currentPanel === 'shields') await fillShields();
   if (currentPanel === 'settings') await fillSettings();
@@ -225,6 +243,7 @@ async function fillSettings() {
     ['stripTrackingParams', 'Strip tracking params & trim Referer'],
     ['farbling', 'Canvas & audio fingerprint protection'],
     ['clearOnExit', 'Clear site data & cache on exit'],
+    ['autoUpdate', 'Update filter lists automatically'],
   ];
   for (const [key, label] of toggles) {
     const on = !!s[key];
@@ -241,6 +260,8 @@ async function fillSettings() {
   );
   controls.push(cookies);
   $('settings-controls').replaceChildren(...controls);
+  const info = await window.nr.listsInfo();
+  $('lists-info').textContent = info.note || (info.builtAt ? `Filter lists from ${new Date(info.builtAt).toLocaleDateString()}` : 'Filter lists that came with the app');
 }
 
 async function fillRules() {
@@ -270,6 +291,8 @@ async function setFindOpen(open) {
 }
 
 // Wire initial state & events
+$('failure-retry').addEventListener('click', () => window.nr.reload());
+$('lists-update').addEventListener('click', async () => { $('lists-info').textContent = 'Checking…'; $('lists-info').textContent = await window.nr.listsUpdate(); });
 $('nt-chips').replaceChildren(...QUICK_SITES.map(([label, url]) => {
   const b = el('button', { type: 'button', className: 'nt-chip', textContent: label });
   b.addEventListener('click', () => window.nr.go(url));

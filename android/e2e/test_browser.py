@@ -56,7 +56,7 @@ def fresh(phone, web):
 def visit(d: Device, address: str, mark: str, ready: str = "document.readyState === 'complete'") -> str:
     """Opens a page in a tab of its own. [mark] goes into the address, to tell this tab's page from older ones."""
     d.open_url(f"https://{address}?{mark}")
-    d.until(ready, f"?{mark}")
+    d.until(f"location.search === '?{mark}' && {ready}", f"?{mark}")  # an empty document is "complete" too
     return f"?{mark}"
 
 
@@ -277,11 +277,14 @@ def test_tab_grid_with_previews(phone, web):
     before = tabs(phone)
     phone.tap(" open tabs", exact=False)
     phone.tap("Close Second story")
-    time.sleep(1)
+    phone.tap("Undo", timeout=5)  # brings it back and opens it
+    phone.shot("12-tabs-undo")
+    phone.tap("Done")
+    assert tabs(phone) == before
+    phone.tap(" open tabs", exact=False)
+    phone.tap("Close Second story")
     phone.tap("Done")
     assert tabs(phone) == before - 1
-    phone.tap("Undo")
-    assert tabs(phone) == before
 
 
 def test_menu_history_and_settings(phone, web):
@@ -381,6 +384,8 @@ def test_blocking_in_other_apps(phone, web):
     assert phone.find("Only this browser is protected", timeout=8)
     phone.shot("20-protection-off")
     switch(phone)
+    if phone.find("Allow", timeout=4):  # notifications, asked for once
+        phone.tap("Allow")
     assert phone.find("Ads and trackers are blocked in every app", timeout=30), phone.labels()
     time.sleep(2)
     # The shell is just another app: a tracker's name leads nowhere, an ordinary one still works.

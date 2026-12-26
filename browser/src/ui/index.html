@@ -39,6 +39,14 @@
   </div>
 
   <!-- Built-in New Tab page (shown whenever active tab is about:blank) -->
+  <section id="failure" hidden role="alert" aria-label="Page problem">
+    <div>
+      <h1 id="failure-title"></h1>
+      <p id="failure-text"></p>
+      <button type="button" id="failure-retry" class="btn-primary"></button>
+    </div>
+  </section>
+
   <main id="newtab" aria-label="New tab">
     <div class="nt-inner">
       <div class="nt-hero">
@@ -94,6 +102,7 @@
       <button type="button" class="icon small panel-close" data-close aria-label="Close settings">&#215;</button>
     </header>
     <div id="settings-controls" class="control-list"></div>
+    <div class="btn-row"><span id="lists-info" class="hint"></span><button type="button" id="lists-update" class="btn-outline">Check now</button></div>
     <p class="hint">Third-party cookies are always blocked. Strict cross-site referrer trimming is tied to Tracking Param Stripping.</p>
   </section>
 

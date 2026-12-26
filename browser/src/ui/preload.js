@@ -29,6 +29,8 @@ contextBridge.exposeInMainWorld('nr', {
   shieldsSet: call('shields:set'),
   settingsGet: call('settings:get'),
   settingsSet: call('settings:set'),
+  listsInfo: call('lists:info'),
+  listsUpdate: call('lists:update'),
   rulesGet: call('rules:get'),
   rulesSet: call('rules:set'),
   syncStatus: call('sync:status'),

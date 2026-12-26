@@ -41,3 +41,4 @@ android/build.log
 # NullRoute Browser (Electron)
 browser/node_modules/
 browser/out/
+browser/screenshots/

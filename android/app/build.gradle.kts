@@ -11,7 +11,7 @@ val generatedAssets = layout.buildDirectory.dir("generated/lists")
 val syncLists by tasks.registering(Copy::class) {
     description = "Bundles the compiled DNS blocklist into the APK"
     // Plain local values only: the configuration cache can't serialise script references.
-    val blocklist = listsDir.resolve("blocklist.txt")
+    val blocklist = listsDir.resolve("blocklist.bin")
     val listsPath = listsDir.path
     doFirst {
         if (!blocklist.exists()) {
@@ -21,7 +21,8 @@ val syncLists by tasks.registering(Copy::class) {
             )
         }
     }
-    from(listsDir) { include("blocklist.txt", "allowlist.txt", "cname_targets.txt", "dga_model.txt", "compat.txt") }
+    from(listsDir) { include("blocklist.bin", "allowlist.txt", "cname_targets.txt", "dga_model.txt", "compat.txt") }
+    from(listsDir.resolve("../report.json"))  // says when these lists were built
     from(listsDir.resolve("../rep")) { include("prefixes.rice") }  // reputation prefix set (~3.7 MB)
     // For the browser: the compiled rules, and the page scripts it shares with the Chrome extension.
     from(listsDir.resolve("../web")) { include("engine.bin"); into("web") }

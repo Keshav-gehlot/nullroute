@@ -1,6 +1,6 @@
 {
   "name": "nullroute-browser",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "private": true,
   "description": "NullRoute Browser: a privacy-first desktop browser on Electron (Chromium)",
   "main": "src/main.js",
@@ -8,7 +8,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
-    "test:unit": "node --test tests/omnibox.test.js tests/history.test.js tests/blocker.test.js tests/privacy.test.js tests/filters.test.js tests/settings.test.js tests/site-shields.test.js tests/sync.test.js",
+    "test:unit": "node --test $(ls tests/*.test.js | grep -v e2e)",
     "build:lists": "python -X utf8 -c \"import sys; sys.path.insert(0, '../compiler'); from nullroute_compiler.cli import main; main()\" --out ../dist --cache ../compiler/.cache",
     "package:win": "npm run build:lists && electron-builder --win nsis portable",
     "package:linux": "npm run build:lists && electron-builder --linux AppImage deb"
@@ -40,7 +40,8 @@
         "to": "dist",
         "filter": [
           "chrome/**",
-          "dns/cname_targets.txt"
+          "dns/cname_targets.txt",
+          "report.json"
         ]
       }
     ],
@@ -59,12 +60,18 @@
         "AppImage",
         "deb"
       ],
-      "category": "Network;WebBrowser"
+      "category": "Network;WebBrowser",
+      "maintainer": "Keshav Gehlot <Keshav-gehlot@users.noreply.github.com>"
     }
   },
   "devDependencies": {
     "electron": "45.7.0",
     "playwright": "1.65.2",
     "electron-builder": "^26.0.12"
-  }
+  },
+  "author": {
+    "name": "Keshav Gehlot",
+    "email": "Keshav-gehlot@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/Keshav-gehlot/nullroute"
 }

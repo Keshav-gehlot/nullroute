@@ -93,6 +93,7 @@ fun TabsOverview(browser: Browser, onClose: () -> Unit) {
                     }
                 }
             }
+            Snacks(browser)
             Row(
                 Modifier.fillMaxWidth().background(ink.bar).navigationBarsPadding().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween,

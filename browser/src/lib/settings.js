@@ -8,8 +8,9 @@ const DEFAULTS = Object.freeze({
   httpsOnly: true,
   stripTrackingParams: true,
   youtubeShield: true,
+  autoUpdate: true,
 });
-const BOOL_KEYS = ['clearOnExit', 'farbling', 'httpsOnly', 'stripTrackingParams', 'youtubeShield'];
+const BOOL_KEYS = ['clearOnExit', 'farbling', 'httpsOnly', 'stripTrackingParams', 'youtubeShield', 'autoUpdate'];
 const ENGINES = Object.freeze({ duckduckgo: q => `https://duckduckgo.com/?q=${encodeURIComponent(q)}`, google: q => `https://www.google.com/search?q=${encodeURIComponent(q)}`, brave: q => `https://search.brave.com/search?q=${encodeURIComponent(q)}` });
 function clean(v) {
   const o = { ...DEFAULTS };

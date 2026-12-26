@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.keshavgehlot.nullroute.VpnState
 import io.github.keshavgehlot.nullroute.browser.Browser
+import io.github.keshavgehlot.nullroute.browser.SearchEngine
 import io.github.keshavgehlot.nullroute.browser.Visit
 import io.github.keshavgehlot.nullroute.browser.hostOf
 import io.github.keshavgehlot.nullroute.browser.siteName
@@ -70,7 +71,8 @@ fun NewTabPage(browser: Browser, onSearch: () -> Unit, open: (Screen) -> Unit) {
     // Your own most-visited sites push the starters out one by one.
     val sites by produceState(Starters, tab.id, settings.bookmarks) {
         value = withContext(Dispatchers.IO) {
-            val top = runCatching { browser.history.top(16) }.getOrDefault(emptyList())
+            val top = runCatching { browser.history.top(20) }.getOrDefault(emptyList())
+                .filter { v -> SearchEngine.entries.none { hostOf(it.url) == v.host } } // the bar already searches
                 .map { Shortcut(nameOf(it), it.url.takeIf { u -> u.count { c -> c == '/' } <= 3 } ?: "https://${it.host}/") }
             (top + Starters).distinctBy { siteWord(hostOf(it.url)) }.take(8)
         }

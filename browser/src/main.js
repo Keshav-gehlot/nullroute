@@ -15,12 +15,13 @@ const { PageFilters, buildPreload } = require('./lib/filters');
 const { SiteShields } = require('./lib/site-shields');
 const { Settings } = require('./lib/settings');
 const { stripTrackingParams, upgradeToHttps } = require('./lib/privacy-params');
+const { ListUpdater, readReport } = require('./lib/list-update');
 const { SyncServer, SCHEMA, DEFAULT_PORT, generateToken, mergeSyncPayload } = require('./lib/sync');
 
 // Compiled rulesets: `make lists` writes them to dist/chrome; tests point NULLROUTE_RULES elsewhere.
 const APP_RESOURCES = app.isPackaged ? process.resourcesPath : path.join(__dirname, '..', '..');
-const RULES_DIR = process.env.NULLROUTE_RULES || path.join(APP_RESOURCES, 'dist', 'chrome');
-const CNAME_TARGETS = process.env.NULLROUTE_CNAME_TARGETS || path.join(APP_RESOURCES, 'dist', 'dns', 'cname_targets.txt');
+const TEST_RULES = process.env.NULLROUTE_RULES;
+const BUNDLED_LISTS = path.join(APP_RESOURCES, 'dist');
 const CNAME_FIXTURE = process.env.NULLROUTE_CNAME_FIXTURE;
 
 if (process.env.NULLROUTE_PROFILE) app.setPath('userData', process.env.NULLROUTE_PROFILE);
@@ -48,6 +49,8 @@ let findOpen = false;
 let blocker;
 let uncloaker;
 let pageFilters;
+let lists;
+let listsNote = '';
 let shields;
 let settings;
 const byWc = new Map(); // webContents id -> { id, blocked, upgraded, stripped, top, topSite, allowAll, failed }
@@ -198,7 +201,7 @@ function layout() {
     const url = view.webContents.getURL() || HOME;
     const hideForNewTab = isNewTabUrl(url) && !view.webContents.isLoading();
     view.setBounds({ x: 0, y: top, width: w, height: Math.max(0, h - top) });
-    view.setVisible(id === activeId && !panelOpen && !hideForNewTab);
+    view.setVisible(id === activeId && !panelOpen && !hideForNewTab && !byWc.get(view.webContents.id)?.failed);
   }
 }
 
@@ -213,10 +216,33 @@ function createTab(url = HOME, activate = true) {
   order.push(id);
   win.contentView.addChildView(view);
 
+  // A click may open one page. A second one in the same moment is a pop-under, and an address the
+  // lists would block inside a page isn't welcome in a tab either.
+  let openedAt = 0;
   wc.setWindowOpenHandler(({ url: target }) => {
-    if (isNavigable(target)) createTab(target);
+    if (!isNavigable(target)) return { action: 'deny' };
+    const from = wc.getURL();
+    const guarded = shields.forHost(hostOfUrl(from)).blocking !== false && userRules.decide(hostOfUrl(target)) !== 'allow';
+    const unwanted = Date.now() - openedAt < 1000 || userRules.decide(hostOfUrl(target)) === 'block'
+      || blocker.decide({ url: target, resourceType: 'subFrame', initiatorUrl: from }).block;
+    if (guarded && unwanted) {
+      const meta = byWc.get(wc.id);
+      if (meta) meta.blocked++;
+      pushStateSoon();
+      return { action: 'deny' };
+    }
+    openedAt = Date.now();
+    createTab(target);
     return { action: 'deny' };
   });
+  wc.on('render-process-gone', (_e, { reason }) => {
+    const meta = byWc.get(wc.id);
+    if (!meta || reason === 'clean-exit') return;
+    meta.failed = { crashed: true, description: reason === 'oom' ? 'The page ran out of memory.' : 'The page crashed.', url: meta.top };
+    layout(); pushState();
+  });
+  wc.on('unresponsive', () => { const meta = byWc.get(wc.id); if (meta) { meta.failed = { hung: true, url: meta.top }; layout(); pushState(); } });
+  wc.on('responsive', () => { const meta = byWc.get(wc.id); if (meta?.failed?.hung) { meta.failed = null; layout(); pushState(); } });
   const guard = (e, target) => { if (!isNavigable(target)) e.preventDefault(); };
   wc.on('will-navigate', guard);
   wc.on('will-redirect', guard);
@@ -256,6 +282,7 @@ function createTab(url = HOME, activate = true) {
     }
     const meta = byWc.get(wc.id);
     if (meta) meta.failed = { code: errorCode, description: errorDescription, url: validatedURL };
+    layout();
     pushState();
   });
 
@@ -352,7 +379,17 @@ handle('nav:go', (input) => {
 });
 handle('nav:back', () => active()?.navigationHistory.goBack());
 handle('nav:forward', () => active()?.navigationHistory.goForward());
-handle('nav:reload', () => active()?.reload());
+handle('nav:reload', () => {
+  const wc = active();
+  const failed = wc && byWc.get(wc.id)?.failed;
+  if (!failed) return wc?.reload();
+  byWc.get(wc.id).failed = null;
+  if (failed.hung) wc.forcefullyCrashRenderer();
+  layout();
+  wc.loadURL(failed.url || wc.getURL()).catch(() => {});
+});
+handle('lists:info', () => ({ builtAt: readReport(TEST_RULES || lists.current())?.generatedAt || null, note: listsNote }));
+handle('lists:update', () => updateLists());
 handle('nav:stop', () => active()?.stop());
 handle('history:list', (q) => history.list(q));
 handle('history:clear', () => history.clear());
@@ -464,14 +501,35 @@ handle('blocker:info', () => ({
 }));
 handle('ui:panel', (open) => { panelOpen = !!open; layout(); });
 
+/** (Re)reads the compiled lists: at start-up, and again when newer ones have arrived. */
+async function loadLists() {
+  const rules = TEST_RULES || path.join(lists.current(), 'chrome');
+  const targets = process.env.NULLROUTE_CNAME_TARGETS || path.join(lists.current(), 'dns', 'cname_targets.txt');
+  const next = Blocker.fromDir(rules);
+  const fixture = CNAME_FIXTURE && JSON.parse(fs.readFileSync(CNAME_FIXTURE, 'utf8'));
+  uncloaker = new Uncloaker(loadTargets(targets), fixture ? async (h) => (fixture[h] ? [fixture[h]] : []) : undefined);
+  pageFilters = await PageFilters.fromDir(rules);
+  blocker = next;
+  if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${rules}; run \`make lists\`. Blocking is off.`);
+  if (!uncloaker.size) console.warn(`NullRoute: no CNAME targets in ${targets}; CNAME uncloaking is off.`);
+  if (!pageFilters.cosmetic) console.warn(`NullRoute: no cosmetic.json in ${rules}; element hiding is off.`);
+}
+
+/** Resolves to what happened, in words for the settings panel. */
+async function updateLists() {
+  try {
+    const changed = await lists.update();
+    if (changed) await loadLists();
+    listsNote = changed ? 'Updated just now.' : 'You have the latest lists.';
+  } catch (e) {
+    listsNote = `The update didn't work (${e.message}). The current lists stay in use.`;
+  }
+  return listsNote;
+}
+
 function startBlocking() {
-  blocker = Blocker.fromDir(RULES_DIR);
   shields = new SiteShields(path.join(app.getPath('userData'), 'site-shields.json'));
   userRules = new UserRules(path.join(app.getPath('userData'), 'user-rules.json'));
-  if (!blocker.files) console.warn(`NullRoute: no compiled rulesets in ${RULES_DIR}; run \`make lists\`. Blocking is off.`);
-  const fixture = CNAME_FIXTURE && JSON.parse(fs.readFileSync(CNAME_FIXTURE, 'utf8'));
-  uncloaker = new Uncloaker(loadTargets(CNAME_TARGETS), fixture ? async (h) => (fixture[h] ? [fixture[h]] : []) : undefined);
-  if (!uncloaker.size) console.warn(`NullRoute: no CNAME targets in ${CNAME_TARGETS}; CNAME uncloaking is off.`);
 
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
     const t = byWc.get(details.webContentsId);
@@ -590,9 +648,7 @@ function startBlocking() {
   });
 }
 
-async function startPageFilters() {
-  pageFilters = await PageFilters.fromDir(RULES_DIR);
-  if (!pageFilters.cosmetic) console.warn(`NullRoute: no cosmetic.json in ${RULES_DIR}; element hiding is off.`);
+function startPageFilters() {
   const file = path.join(app.getPath('userData'), 'page-preload.js');
   fs.writeFileSync(file, buildPreload());
   session.defaultSession.registerPreloadScript({ type: 'frame', filePath: file, matches: ['http://*/*', 'https://*/*'] });
@@ -623,8 +679,15 @@ app.whenReady().then(async () => {
   bookmarks = new Bookmarks(path.join(userData, 'bookmarks.json'));
   syncConfigFile = path.join(userData, 'sync-config.json');
   loadSyncConfig();
+  lists = new ListUpdater({ bundled: BUNDLED_LISTS, dir: path.join(userData, 'lists') });
+  await loadLists();
   startBlocking();
-  await startPageFilters();
+  startPageFilters();
+  if (!TEST_RULES) {
+    const daily = () => { if (settings.get().autoUpdate) updateLists(); };
+    setTimeout(daily, 20_000);
+    setInterval(daily, 12 * 3600_000);
+  }
   syncServer = new SyncServer({
     token: syncConfig.token,
     port: syncConfig.port,

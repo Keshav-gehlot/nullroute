@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,7 @@ class MainActivity : ComponentActivity(), BrowserHost {
         }
         Box(Modifier.fillMaxSize().background(LocalInk.current.background)) {
             BrowserScreen(browser, open)
+            SideEffect { browser.screenOpen = stack.isNotEmpty() }
             if (stack.isNotEmpty()) BackHandler(onBack = back)
             AnimatedContent(
                 stack, contentKey = { it.lastOrNull() }, label = "screen",
@@ -194,6 +196,8 @@ class MainActivity : ComponentActivity(), BrowserHost {
     // ---- lifecycle --------------------------------------------------------------------------
 
     override fun onResume() { super.onResume(); browser.active?.page?.onResume() }
+
+    override fun onPause() { super.onPause(); browser.capture() }
 
     override fun onStop() {
         super.onStop()

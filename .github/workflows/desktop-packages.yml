@@ -1,0 +1,48 @@
+# Builds the desktop browser's installers. Unsigned: Windows shows a SmartScreen warning until
+# there is a code-signing certificate (AUTOPILOT.md, task 8).
+name: Desktop packages
+
+on:
+  push:
+    branches: [main, "sprint/**"]
+    paths: ["browser/**", "extension/src/**", ".github/workflows/desktop-packages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: linux, targets: "--linux AppImage deb" }
+          - { os: windows-latest, name: windows, targets: "--win nsis portable" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: browser/package-lock.json
+      - name: Compile filter lists
+        working-directory: compiler
+        env: { PYTHONUTF8: "1" }
+        run: python -m nullroute_compiler --out ../dist --validate-selectors off
+      - name: Package
+        working-directory: browser
+        run: |
+          npm ci
+          npx electron-builder ${{ matrix.targets }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nullroute-browser-${{ matrix.name }}
+          path: |
+            browser/out/*.AppImage
+            browser/out/*.deb
+            browser/out/*.exe
+          if-no-files-found: error
