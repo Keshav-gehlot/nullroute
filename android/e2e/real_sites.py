@@ -14,8 +14,7 @@ sh("rm -f /data/local/tmp/webview-command-line", check=False)  # back to the rea
 adb("uninstall", PKG, check=False)
 adb("install", "-g", os.environ["NULLROUTE_RELEASE_APK"], timeout=300)
 phone.launch()
-phone.tap("Start browsing", timeout=30)
-phone.find("Search or type a URL", timeout=15)
+phone.get_started()
 phone.shot("29-start")
 for i, url in enumerate(sys.argv[1:] or SITES):
     phone.open_url(url)

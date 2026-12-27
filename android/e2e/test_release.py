@@ -30,8 +30,7 @@ def phone(web):
     flags.write_text(web.webview_flags())
     adb("push", str(flags), "/data/local/tmp/webview-command-line")
     d.launch()
-    d.tap("Start browsing", timeout=30)
-    assert d.find("Search or type a URL", timeout=15), d.labels()
+    d.get_started()
     return d
 
 

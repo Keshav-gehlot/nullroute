@@ -39,8 +39,7 @@ def phone(web):
     d.launch()
     assert d.find("Start browsing", timeout=30), d.labels()
     d.shot("01-welcome")
-    d.tap("Start browsing")
-    assert d.find("Search or type a URL", timeout=15), d.labels()
+    d.get_started()
     time.sleep(3)
     d.shot("02-new-tab")
     return d

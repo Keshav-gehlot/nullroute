@@ -109,6 +109,16 @@ class Device:
     def launch(self, *extra: str) -> str:
         return sh(f"am start -W -n {PKG}/.ui.MainActivity " + " ".join(extra))
 
+    def get_started(self) -> None:
+        """Past the welcome page. A phone that has only just booted sometimes loses the first tap."""
+        for _ in range(4):
+            n = self.find("Start browsing", timeout=30)
+            assert n, self.labels()
+            self.tap_at(*n.center)
+            if self.find("Search or type a URL", timeout=8):
+                return
+        raise AssertionError(f"still on the welcome page: {self.labels()}")
+
     def open_url(self, url: str) -> None:
         sh(f"am start -W -a android.intent.action.VIEW -d '{url}' -n {PKG}/.ui.MainActivity")
 
