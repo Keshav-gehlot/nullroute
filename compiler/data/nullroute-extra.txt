@@ -1,0 +1,21 @@
+! Title: NullRoute extra
+! Loaders of pop-up networks that move to a new domain every few days, recognised by the
+! shape of their address instead of its name. Compiled into the "ublock" ruleset.
+!
+! Each was seen on real streaming pages, and none matches anything but ad scripts among the
+! 227,054 real requests of brave/adblock-rust's benchmark set. Keep it that way: this file is
+! for shapes no ordinary site uses.
+!
+! Adsterra, https://45eijvhgj2.com/7f/c9/67/7fc96726c867fe9269558baed7920390.js
+/^https?:\/\/[^\/]+\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{2}\/[0-9a-f]{12}[0-9a-f]+\.js$/$script,third-party
+! AdMaven behind throwaway CloudFront names, https://djv99sxoqpv11.cloudfront.net/?xsvjd=740227
+/^https?:\/\/d[0-9a-z]{12,13}\.cloudfront\.net\/\?[a-z]{5}=[0-9]{6,7}$/$script,third-party
+! Monetag, https://<random>.com/tag.min.js and https://<random>.com/401/1234567
+/^https?:\/\/[a-z0-9-]+\.[a-z]+\/tag\.min\.js$/$script,third-party
+/^https?:\/\/[a-z0-9-]+\.[a-z]+\/40[0-9]\/[0-9]{6,8}$/$script,third-party
+! A pop-under network on video embeds, https://<two letters>.<random word>.com/<token>/<zone>
+/^https?:\/\/[a-z]{2}\.[a-z]+\.[a-z]+\/[0-9A-Za-z]{10}[0-9A-Za-z]*\/[0-9]{5,6}$/$script,third-party
+! One that makes up a new domain every few hours, https://<random>.<random>.cfd/<random>/gVEnE
+/^https?:\/\/[a-z1-9]+\.[a-z1-9]+\.(cfd|cyou|rest)\/[0-9A-Za-z]{8}[0-9A-Za-z]*\/[0-9A-Za-z]{5}$/$script,third-party
+! Opens an empty window on the first tap, then fills it from an ad exchange. December 2026.
+||rapidfire.cc^$third-party

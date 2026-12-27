@@ -4,7 +4,7 @@
 const SEARCH = 'https://duckduckgo.com/?q=';
 const ALLOWED = new Set(['http:', 'https:', 'about:']);
 
-function toUrl(input) {
+function toUrl(input, search = (q) => SEARCH + encodeURIComponent(q)) {
   const text = String(input ?? '').trim();
   if (!text) return null;
 
@@ -26,7 +26,7 @@ function toUrl(input) {
       return new URL((local ? 'http://' : 'https://') + text).href;
     } catch { /* fall through to search */ }
   }
-  return SEARCH + encodeURIComponent(text);
+  return search(text);
 }
 
 // Only these may be loaded in a tab (navigation, window.open, redirects).

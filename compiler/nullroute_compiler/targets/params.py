@@ -16,6 +16,7 @@ import re
 from typing import Iterable
 
 from ..abp import NetworkFilter
+from .. import re2_limit
 
 # Per-user / per-click identifiers only.
 CLICK_ID_PARAMS = [
@@ -64,14 +65,29 @@ def build(filters: Iterable[NetworkFilter]) -> tuple[list[dict], dict]:
 
     rules: list[dict] = []
     ordered = sorted(params)
-    for i in range(0, len(ordered), PARAMS_PER_REGEX):
+    i = 0
+    while i < len(ordered):
         chunk = ordered[i:i + PARAMS_PER_REGEX]
-        rules.append({
-            "priority": PRIORITY,
-            "action": {"type": "redirect",
-                       "redirect": {"transform": {"queryTransform": {"removeParams": chunk}}}},
-            "condition": {"regexFilter": _regex(chunk), "resourceTypes": ["main_frame", "sub_frame"]},
-        })
+        patterns = []
+        # Longer parameter names increase regex program size. Reduce the
+        # group until it fits rather than emitting an invalid DNR rule.
+        for size in range(len(chunk), 0, -1):
+            candidate = re2_limit.fit(_regex(chunk[:size]))
+            if candidate:
+                patterns = candidate
+                chunk = chunk[:size]
+                break
+        if not patterns:
+            i += 1
+            continue
+        for pattern in patterns:
+            rules.append({
+                "priority": PRIORITY,
+                "action": {"type": "redirect",
+                           "redirect": {"transform": {"queryTransform": {"removeParams": chunk}}}},
+                "condition": {"regexFilter": pattern, "resourceTypes": ["main_frame", "sub_frame"]},
+            })
+        i += len(chunk)
     for pattern, names in sorted(scoped.items()):
         names = sorted(n for n in names if _NAME.match(n))
         if not names or any(ord(c) > 127 for c in pattern):

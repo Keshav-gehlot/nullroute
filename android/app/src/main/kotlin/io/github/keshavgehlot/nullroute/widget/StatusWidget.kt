@@ -36,7 +36,7 @@ class StatusWidget : AppWidgetProvider() {
             val running = app.vpnState.value == VpnState.Running
             val busy = app.vpnState.value == VpnState.Starting
             val views = RemoteViews(context.packageName, R.layout.widget_status)
-            views.setTextViewText(R.id.widget_count, NumberFormat.getIntegerInstance().format(app.settings.blockedToday()))
+            views.setTextViewText(R.id.widget_count, NumberFormat.getIntegerInstance().format(app.counter.today))
             views.setTextViewText(
                 R.id.widget_status,
                 context.getString(

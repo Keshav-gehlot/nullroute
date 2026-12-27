@@ -46,6 +46,7 @@ test.before(async () => {
     if (req.url === '/ads') return res.end(page('Ads', '<script src="/ad.js"></script><script src="/ok.js"></script>'));
     if (req.url === '/a') return res.end(page('Page A', '<a id="b" href="/b">b</a>'));
     if (req.url === '/b') return res.end(page('Page B'));
+    if (req.url === '/bait') return res.end(page('Bait', '<button id="go" onclick="window.open(\'/a\'); window.open(\'/b\')">Play</button><button id="ad" onclick="window.open(\'http://ads.test/offer\')">x</button>'));
     if (req.url === '/popup') return res.end(page('Opener', '<a id="p" href="/a" target="_blank">p</a><a id="f" href="file:///etc/hostname">f</a>'));
     res.statusCode = 404;
     res.end(page('Not found'));
@@ -57,6 +58,7 @@ test.before(async () => {
   const rules = fs.mkdtempSync(path.join(os.tmpdir(), 'nr-rules-'));
   fs.writeFileSync(path.join(rules, 'rules_test.json'), JSON.stringify([
     { id: 1, priority: 1, action: { type: 'block' }, condition: { urlFilter: '/ad.js', resourceTypes: ['script'] } },
+    { id: 2, priority: 1, action: { type: 'block' }, condition: { urlFilter: '||ads.test^' } },
   ]));
   // Like the compiler's rules_params.json: strip gclid/fbclid from pages and frames.
   fs.writeFileSync(path.join(rules, 'rules_params.json'), JSON.stringify([
@@ -169,7 +171,7 @@ test('closing the last tab leaves a fresh blank tab', async () => {
 });
 
 test('blocks a matching request, counts it per tab and resets on the next page', async () => {
-  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_params.json', 'rules_test.json'], rules: 2, cnameTargets: 1, cosmetic: true, scriptletSites: 1 });
+  assert.deepEqual(await ui.evaluate(() => window.nr.blockerInfo()), { files: ['rules_params.json', 'rules_test.json'], rules: 3, cnameTargets: 1, cosmetic: true, scriptletSites: 1 });
   hits.length = 0;
   await ui.evaluate((u) => window.nr.go(u), `${base}/ads`);
   await waitUrl('/ads');
@@ -194,7 +196,10 @@ test('strips click IDs from the page URL before the request is sent', async () =
 
 test('blocks a subresource whose host is a CNAME alias of a tracker', async () => {
   hosts.length = 0;
-  await ui.evaluate((u) => window.nr.go(u), `${base}/cloaked`);
+  // The page must be on the same site as the cloaked subresource: CNAME cloaking is a
+  // first-party technique, and the browser skips DNS for ordinary third-party hosts.
+  const port = server.address().port;
+  await ui.evaluate((u) => window.nr.go(u), `http://www.shop.test:${port}/cloaked`);
   await waitUrl('/cloaked');
   await waitFor(async () => (await activeTab()).blocked === 1 && hosts.includes('www.shop.test/c.js'), 'cloaked request blocked');
   assert.ok(!hosts.includes('metrics.shop.test/c.js'), 'cloaked tracker reached the server');
@@ -216,4 +221,42 @@ test('hides elements with list CSS and runs scriptlets before page scripts', asy
   await ui.evaluate((u) => window.nr.go(u), `${base}/cosmetic`); // 127.0.0.1: generic only, no scriptlet
   await waitUrl('/cosmetic');
   assert.equal((await activeTab()).title, 'flag=undefined');
+});
+
+const inPage = (suffix, code) => app.evaluate(({ webContents }, [end, js]) => {
+  const wc = webContents.getAllWebContents().find((w) => w.getURL().endsWith(end));
+  return wc.executeJavaScript(js, true);
+}, [suffix, code]);
+
+test('one click opens one page; listed addresses never get a tab', async () => {
+  await ui.evaluate((u) => window.nr.go(u), `${base}/bait`);
+  await waitUrl('/bait');
+  const before = (await tabs()).length;
+  await inPage('/bait', "document.getElementById('ad').click()");
+  await inPage('/bait', "document.getElementById('go').click()");
+  await waitFor(async () => (await tabs()).length === before + 1, 'the page that was asked for');
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal((await tabs()).length, before + 1, 'the pop-under behind it is not opened');
+  assert.equal((await tabs()).find((t) => t.url.endsWith('/bait')).blocked, 2);
+});
+
+test('a page that fails or crashes says so and can be tried again', async () => {
+  await ui.evaluate(() => window.nr.go('http://127.0.0.1:9/'));
+  await waitFor(() => ui.isVisible('#failure'), 'failure page');
+  assert.match(await ui.textContent('#failure-title'), /127\.0\.0\.1 didn't load/);
+  await ui.evaluate((u) => window.nr.go(u), `${base}/b`);
+  await waitUrl('/b');
+  await waitFor(async () => !(await ui.isVisible('#failure')), 'failure page to go');
+  await app.evaluate(({ webContents }, u) => webContents.getAllWebContents().filter((w) => w.getURL() === u).forEach((w) => w.forcefullyCrashRenderer()), `${base}/b`);
+  await waitFor(() => ui.isVisible('#failure'), 'crash page');
+  assert.equal(await ui.textContent('#failure-title'), 'This page stopped working');
+  await ui.click('#failure-retry');
+  await waitFor(async () => !(await ui.isVisible('#failure')) && (await activeTab()).title === 'Page B', 'page back after a crash');
+});
+
+test('settings persist from the panel and downloads are listed', async () => {
+  await ui.evaluate(() => window.nr.settingsSet('autoUpdate', false));
+  assert.equal((await ui.evaluate(() => window.nr.settingsGet())).autoUpdate, false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).autoUpdate, false);
+  if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await ui.screenshot({ path: path.join(process.env.SHOTS, 'browser.png') }); }
 });

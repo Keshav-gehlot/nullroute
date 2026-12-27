@@ -62,7 +62,6 @@
     }
   }
 
-  let removed = 0;
   function sweep() {
     if (!document.body) return;
     const candidates = new Set();
@@ -82,10 +81,8 @@
         if (sib !== wall && !textOf(sib) && covers(sib, 0.9)) sib.remove();
       }
       wall.remove();
-      removed++;
     }
     unlockPage();
-    document.documentElement.dataset.nullrouteNagsRemoved = String(removed);
   }
 
   let pending = false;

@@ -60,7 +60,13 @@ jobs:
       - name: Unit tests (per-site controls, reputation, cross-site detector, browser stand-ins)
         run: node --test extension/tests/*.test.mjs android/web-tests/*.test.mjs
       - name: End-to-end tests
-        run: python -m pytest extension/tests -v
+        run: |
+          set +e
+          python -m pytest extension/tests android/web-tests -v --tb=short 2>&1 | tee e2e.log
+          status=${PIPESTATUS[0]}
+          # Failures on the pull request itself, not only deep in the log.
+          grep -E '^(FAILED|ERROR) ' e2e.log | head -15 | cut -c1-900 | sed 's/^/::error::/'
+          exit $status
       - name: Package
         run: cd extension && zip -r ../nullroute-chrome.zip manifest.json src rulesets icons -x 'src/**/*.test.*'
       - uses: actions/upload-artifact@v4
@@ -89,7 +95,13 @@ jobs:
       - name: Install
         run: npm ci
       - name: Unit + end-to-end tests (Electron under Xvfb)
+        env: { SHOTS: screenshots }
         run: xvfb-run -a npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-screenshots
+          path: browser/screenshots
 
   android:
     name: Android app
@@ -119,6 +131,19 @@ jobs:
       - name: Lint
         working-directory: android
         run: ./gradlew :app:lintDebug
+      - name: Show what lint found
+        if: failure()
+        run: |
+          python3 - <<'EOF_LINT'
+          import pathlib, xml.etree.ElementTree as ET
+          report = pathlib.Path("android/app/build/reports/lint-results-debug.xml")
+          for issue in (ET.parse(report).getroot() if report.exists() else []):
+              where = issue.find("location")
+              file = where.get("file", "").split("/nullroute/nullroute/")[-1] if where is not None else ""
+              line = where.get("line", "1") if where is not None else "1"
+              level = "error" if issue.get("severity") in ("Error", "Fatal") else "notice"
+              print(f"::{level} file={file},line={line}::{issue.get('id')}: {issue.get('message')}")
+          EOF_LINT
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -130,14 +155,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
+          # The shrunk build: a debug build is three times the size and visibly slower.
+          (cd android && ./gradlew :app:assembleRelease)
           SHORT=$(git rev-parse --short HEAD)
-          cp android/app/build/outputs/apk/debug/app-debug.apk "nullroute-android-${SHORT}-debug.apk"
-          sha256sum nullroute-android-*-debug.apk > nullroute-android-debug.apk.sha256
+          APK="nullroute-android-${SHORT}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          sha256sum "$APK" > "$APK.sha256"
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create android-latest --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "NullRoute Android (latest build, ${SHORT})" \
-            --notes "Debug build of ${GITHUB_SHA}, built, unit-tested and linted by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Tagged releases (v*) stay the signed ones." \
-            nullroute-android-*-debug.apk nullroute-android-debug.apk.sha256
+            --notes "Built from ${GITHUB_SHA}, unit-tested and linted by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Signed with a key made for this one build, so uninstall an older NullRoute first. Tagged releases (v*) use the project's own key once it has one." \
+            "$APK" "$APK.sha256"
 
   ios:
     name: iOS app (simulator + unsigned device build)

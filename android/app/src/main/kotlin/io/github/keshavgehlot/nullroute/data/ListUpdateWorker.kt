@@ -23,6 +23,7 @@ class ListUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWo
             Result.success()
         } catch (e: Exception) {
             Log.w("ListUpdateWorker", "update failed", e)
+            app.note("list_update", "List update failed: ${e.message ?: e.javaClass.simpleName}")
             if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
     }

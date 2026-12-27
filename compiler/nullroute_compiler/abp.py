@@ -4,16 +4,15 @@ Produces a platform-neutral intermediate representation (IR) that the
 per-platform targets (Chrome DNR, Safari content blocker, DNS blocklist)
 translate into their native formats.
 
-Only the subset of syntax that can be enforced faithfully on every target
-is accepted. Anything else (regex filters, scriptlets, procedural cosmetic
-filters, $redirect, $csp, ...) is counted and skipped, never approximated,
-so a compiled rule never blocks more than its source filter intended.
+Only syntax that can be enforced faithfully by a target is emitted for that
+target. Target-specific conditions such as regexes and request methods are
+preserved where supported and skipped elsewhere rather than approximated.
 """
 from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Iterable, Iterator
 
 # ABP resource-type option -> canonical type name used in the IR.
@@ -36,19 +35,24 @@ RESOURCE_TYPES = {
     "other": "other",
 }
 
-# Options we understand but which carry no enforcement meaning for us.
-IGNORED_OPTIONS = {"match-case"}  # handled separately; listed for clarity
-
-# Options that change semantics in ways we cannot reproduce on all targets.
-UNSUPPORTED_OPTIONS = {
-    "popup", "csp", "redirect", "redirect-rule", "queryprune",
-    "rewrite", "header", "sitekey", "webrtc", "permissions", "replace",
-    "cookie", "genericblock", "badfilter", "empty", "mp4", "inline-script",
-    "inline-font", "urltransform", "uritransform", "method", "to", "from",
-    "strict1p", "strict3p", "all", "ipaddress",
-    "requestheader", "responseheader", "stealth", "jsonprune", "hls",
-    "urlskip", "reason", "ehide", "shide", "ghide", "doc",
+# uBlock Origin's short names for options handled below.
+OPTION_ALIASES = {
+    "ghide": "generichide", "ehide": "elemhide", "doc": "document", "from": "domain",
 }
+
+# Options that change semantics in ways we cannot reproduce on any target.
+UNSUPPORTED_OPTIONS = {
+    "csp", "queryprune", "rewrite", "header", "sitekey", "webrtc", "permissions", "replace",
+    "cookie", "genericblock", "inline-script",
+    "inline-font", "urltransform", "uritransform", "to",
+    "strict1p", "strict3p", "ipaddress",
+    "requestheader", "responseheader", "stealth", "jsonprune", "hls",
+    "urlskip", "reason", "shide", "specifichide",
+}
+
+# Options only a browser that sees every request and window can honour (targets/engine.py).
+# Filters using one are kept apart, so the declarative targets never see them.
+REDIRECT_OPTIONS = {"redirect", "redirect-rule", "empty", "mp4"}
 
 DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?:\.(?!-)[a-z0-9-]{1,63})*$")
 HOSTS_LINE_RE = re.compile(r"^\s*(?:0\.0\.0\.0|127\.0\.0\.1|::1?|::)\s+([^\s#]+)")
@@ -61,10 +65,16 @@ def is_valid_domain(d: str) -> bool:
     return bool(DOMAIN_RE.match(d)) and "." in d and not d.replace(".", "").isdigit()
 
 
+def is_entity(d: str) -> bool:
+    """uBlock's ``name.*``: that name under any public suffix (dood.to, dood.com, ...)."""
+    return d.endswith(".*") and bool(DOMAIN_RE.match(d[:-2]))
+
+
 @dataclass(frozen=True)
 class NetworkFilter:
     """A URL-blocking (or allowing) filter."""
     pattern: str                       # ABP pattern ('' = match everything)
+    regex_pattern: str | None = None   # ABP /regex/ pattern, preserved for targets with regex support
     exception: bool = False            # @@ rule
     important: bool = False
     match_case: bool = False
@@ -78,6 +88,13 @@ class NetworkFilter:
     elemhide: bool = False             # @@...$elemhide
     generichide: bool = False          # @@...$generichide
     removeparam: str | None = None     # $removeparam=name (plain names only)
+    request_methods: frozenset[str] = frozenset()
+    excluded_request_methods: frozenset[str] = frozenset()
+    # Browser-engine only (see REDIRECT_OPTIONS above):
+    popup: bool = False                # $popup: new windows
+    main_frame: bool = False           # $document on a block rule: the page itself
+    redirect: str | None = None        # stand-in to serve instead of blocking
+    redirect_only: bool = False        # $redirect-rule: only if something else blocks it
     source: str = ""
 
     @property
@@ -95,6 +112,7 @@ class NetworkFilter:
         return bool(self.resource_types or self.excluded_resource_types or self.party
                     or self.include_domains or self.exclude_domains
                     or self.exclude_request_domains or self.match_case
+                    or self.request_methods or self.excluded_request_methods
                     or self.important or self.document or self.elemhide
                     or self.generichide or self.removeparam is not None)
 
@@ -129,6 +147,34 @@ SCRIPTLET_ALIASES = {
     "no-window-open-if": "no-window-open-if", "nowoif": "no-window-open-if",
     "prevent-window-open": "no-window-open-if",
     "json-prune": "json-prune",
+    "json-prune-fetch-response": "json-prune-fetch-response",
+    "json-prune-xhr-response": "json-prune-xhr-response",
+    # The rest are uBlock Origin's own (extension/src/scriptlets/ubo.js, from scripts/vendor-ubo.mjs).
+    **{alias: name for name, aliases in {
+        "adjust-setInterval": ("nano-setInterval-booster", "nano-sib"),
+        "adjust-setTimeout": ("nano-setTimeout-booster", "nano-stb"),
+        "remove-node-text": ("rmnt",),
+        "prevent-xhr": ("no-xhr-if",),
+        "prevent-fetch": ("no-fetch-if",),
+        "nowebrtc": (),
+        "remove-attr": ("ra",),
+        "set-attr": (),
+        "abort-on-stack-trace": ("aost",),
+        "prevent-bab": ("nobab", "bab-defuser"),
+        "set-cookie": (),
+        "remove-cookie": ("cookie-remover",),
+        "set-local-storage-item": (),
+        "noeval-if": ("prevent-eval-if",),
+        "prevent-refresh": ("refresh-defuser",),
+        "disable-newtab-links": (),
+        "prevent-requestAnimationFrame": ("no-requestAnimationFrame-if", "norafif"),
+        "href-sanitizer": ("urlskip",),
+        "prevent-innerHTML": (),
+        "json-edit": (),
+        "noeval": ("noeval-silent",),
+        "nofab": ("fuckadblock.js-3.2.0",),
+        "popads-dummy": ("popads.net", "popads"),
+    }.items() for alias in (name, *aliases)},
 }
 
 
@@ -149,6 +195,11 @@ class ParseResult:
     cosmetic: list[CosmeticFilter] = field(default_factory=list)
     scriptlets: list[ScriptletFilter] = field(default_factory=list)
     hosts: set[str] = field(default_factory=set)
+    # Filters only the browser engine can enforce: pop-ups, stand-ins, name.* sites.
+    engine_network: list[NetworkFilter] = field(default_factory=list)
+    entity_cosmetic: list[CosmeticFilter] = field(default_factory=list)
+    entity_scriptlets: list[ScriptletFilter] = field(default_factory=list)
+    bad: set[NetworkFilter] = field(default_factory=set)  # $badfilter: cancel these
     skipped: Counter = field(default_factory=Counter)
     total_lines: int = 0
 
@@ -157,6 +208,10 @@ class ParseResult:
         self.cosmetic.extend(other.cosmetic)
         self.scriptlets.extend(other.scriptlets)
         self.hosts |= other.hosts
+        self.engine_network.extend(other.engine_network)
+        self.entity_cosmetic.extend(other.entity_cosmetic)
+        self.entity_scriptlets.extend(other.entity_scriptlets)
+        self.bad |= other.bad
         self.skipped.update(other.skipped)
         self.total_lines += other.total_lines
 
@@ -181,13 +236,15 @@ def _split_domains(spec: str, sep: str) -> tuple[frozenset[str], frozenset[str]]
             continue
         neg = raw.startswith("~")
         d = raw[1:] if neg else raw
-        if d.endswith(".*") or "*" in d or "/" in d:
-            # Entity / wildcard / path domains have no faithful mapping.
-            return None
-        if not is_valid_domain(d):
+        # Wildcard / regex / path domains have no faithful mapping.
+        if not is_valid_domain(d) and not is_entity(d):
             return None
         (exc if neg else inc).add(d)
     return frozenset(inc), frozenset(exc)
+
+
+def _has_entity(*sets: frozenset[str]) -> bool:
+    return any(is_entity(d) for s in sets for d in s)
 
 
 def _is_safe_selector(sel: str) -> bool:
@@ -232,7 +289,8 @@ def _parse_cosmetic(line: str, res: ParseResult) -> None:
         # A generic exception (#@#sel with no domain) disables a selector
         # everywhere; honour it by dropping the selector later.
         pass
-    res.cosmetic.append(CosmeticFilter(selector, exception, inc, exc, line))
+    (res.entity_cosmetic if _has_entity(inc, exc) else res.cosmetic).append(
+        CosmeticFilter(selector, exception, inc, exc, line))
 
 
 def _split_scriptlet_args(body: str) -> list[str]:
@@ -263,11 +321,12 @@ def _parse_scriptlet(domains_spec: str, selector: str, exception: bool, line: st
     if exception and not body.strip():
         # "example.com#@#+js()" turns off every scriptlet on that site.
         if inc:
-            res.scriptlets.append(ScriptletFilter("*", (), True, inc, exc, line))
+            (res.entity_scriptlets if _has_entity(inc, exc) else res.scriptlets).append(
+                ScriptletFilter("*", (), True, inc, exc, line))
         return
     args = _split_scriptlet_args(body)
     raw_name = args[0].removesuffix(".js")
-    name = SCRIPTLET_ALIASES.get(raw_name)
+    name = SCRIPTLET_ALIASES.get(raw_name.removesuffix(".js"))
     if not name:
         res.skipped[f"scriptlet:unsupported"] += 1
         return
@@ -279,19 +338,30 @@ def _parse_scriptlet(domains_spec: str, selector: str, exception: bool, line: st
     if len(params) > 6 or any(len(a) > 500 for a in params):
         res.skipped["scriptlet:oversized"] += 1
         return
-    res.scriptlets.append(ScriptletFilter(name, params, exception, inc, exc, line))
+    (res.entity_scriptlets if _has_entity(inc, exc) else res.scriptlets).append(
+        ScriptletFilter(name, params, exception, inc, exc, line))
 
 
 # --------------------------------------------------------------------------
 # Network filters
 # --------------------------------------------------------------------------
+_REGEX_END = re.compile(r"/\$(?=~?[a-z0-9_-]+(?:=|,|$))", re.I)
+
+
 def _find_options_sep(line: str) -> int:
     """Index of the '$' that starts the option list, or -1.
 
-    ABP rules: the last '$' that is followed by something option-like. A '$'
-    inside a regex literal pattern is never an options separator, but regex
-    patterns are rejected before we get here.
+    ABP rules: the last '$' that is followed by something option-like. For a
+    /regex/ pattern it is the first ``/$`` that leaves a valid regex behind it,
+    because an option value can hold a regex of its own (``header=etag:/x$/``).
     """
+    if line.startswith("/"):
+        for m in _REGEX_END.finditer(line, 1):
+            try:
+                re.compile(line[1:m.start()])
+            except re.error:
+                continue
+            return m.start() + 1
     idx = line.rfind("$")
     if idx <= 0:
         return -1 if idx == -1 else (0 if len(line) > 1 else -1)
@@ -308,9 +378,15 @@ def _parse_network(line: str, res: ParseResult) -> None:
     sep = _find_options_sep(body)
     pattern, opts_str = (body[:sep], body[sep + 1:]) if sep != -1 else (body, "")
 
+    regex_pattern = None
     if len(pattern) >= 2 and pattern.startswith("/") and pattern.endswith("/"):
-        res.skipped["network:regex"] += 1
-        return
+        regex_pattern = pattern[1:-1]
+        try:
+            re.compile(regex_pattern)
+        except re.error:
+            res.skipped["network:invalid-regex"] += 1
+            return
+        pattern = ""
 
     rtypes: set[str] = set()
     ex_rtypes: set[str] = set()
@@ -318,14 +394,18 @@ def _parse_network(line: str, res: ParseResult) -> None:
     inc_d: frozenset[str] = frozenset()
     exc_d: frozenset[str] = frozenset()
     deny: frozenset[str] = frozenset()
+    request_methods: set[str] = set()
+    excluded_request_methods: set[str] = set()
     important = match_case = document = elemhide = generichide = False
-    removeparam = None
+    popup = main_frame = redirect_only = badfilter = False
+    removeparam = redirect = None
 
     for opt in filter(None, (o.strip() for o in opts_str.split(","))):
         name, _, value = opt.partition("=")
         name_l = name.lower()
         neg = name_l.startswith("~")
         key = name_l[1:] if neg else name_l
+        key = OPTION_ALIASES.get(key, key)
         if key in RESOURCE_TYPES:
             (ex_rtypes if neg else rtypes).add(RESOURCE_TYPES[key])
         elif key in ("third-party", "3p"):
@@ -348,16 +428,39 @@ def _parse_network(line: str, res: ParseResult) -> None:
             inc_d, exc_d = parsed
         elif key == "denyallow":
             parsed = _split_domains(value, "|")
-            if parsed is None or parsed[1]:
+            if parsed is None or parsed[1] or _has_entity(*parsed):
                 res.skipped["network:bad-denyallow"] += 1
                 return
             deny = parsed[0]
         elif key == "important":
             important = True
+        elif key == "badfilter":
+            badfilter = True
+        elif key == "popup" and not neg:
+            popup = True
+        elif key == "popup":
+            pass  # "~popup" is the default
+        elif key == "all":
+            popup = main_frame = True
+        elif key in REDIRECT_OPTIONS and not neg:
+            redirect_only = key == "redirect-rule"
+            redirect = {"empty": "empty", "mp4": "noopmp4-1s"}.get(key) or value.split(":", 1)[0]
+            if key == "mp4":
+                rtypes.add("media")
+            if not redirect and not exception:
+                res.skipped["network:redirect-unnamed"] += 1
+                return
         elif key == "match-case":
             match_case = True
-        elif key == "document" and not neg:
-            document = True
+        elif key == "method":
+            methods = {method.strip().lower() for method in value.split("|") if method.strip()}
+            valid_methods = {"connect", "delete", "get", "head", "options", "patch", "post", "put", "other"}
+            if not methods or not methods.issubset(valid_methods):
+                res.skipped["network:method"] += 1
+                return
+            (excluded_request_methods if neg else request_methods).update(methods)
+        elif key == "document":
+            document = not neg  # "~document" is the default for a block
         elif key == "elemhide" and exception:
             elemhide = True
         elif key == "generichide" and exception:
@@ -373,9 +476,7 @@ def _parse_network(line: str, res: ParseResult) -> None:
     if (elemhide or generichide) and not (rtypes or document):
         pass
     elif document and not exception:
-        # Blocking a whole document is a "strict blocking" page; skip.
-        res.skipped["network:block-document"] += 1
-        return
+        main_frame, document = True, False
 
     if any(ord(c) > 127 for c in pattern):
         res.skipped["network:non-ascii"] += 1
@@ -387,15 +488,15 @@ def _parse_network(line: str, res: ParseResult) -> None:
     if pattern in ("*", "|", "||"):
         pattern = ""
 
-    if not pattern and not (inc_d or document or elemhide or generichide or removeparam):
+    if not pattern and not regex_pattern and not (inc_d or document or elemhide or generichide or removeparam):
         # A match-everything rule with no scope would block the whole web.
         res.skipped["network:unscoped-empty"] += 1
         return
-    if not pattern and (elemhide or generichide or document) and not inc_d:
+    if not pattern and not regex_pattern and (elemhide or generichide or document) and not inc_d:
         res.skipped["network:unscoped-empty"] += 1
         return
 
-    res.network.append(NetworkFilter(
+    f = NetworkFilter(
         pattern=pattern,
         exception=exception,
         important=important,
@@ -410,8 +511,22 @@ def _parse_network(line: str, res: ParseResult) -> None:
         elemhide=elemhide,
         generichide=generichide,
         removeparam=removeparam,
-        source=line,
-    ))
+        regex_pattern=regex_pattern,
+        request_methods=frozenset(request_methods),
+        excluded_request_methods=frozenset(excluded_request_methods),
+        popup=popup,
+        main_frame=main_frame,
+        redirect=redirect,
+        redirect_only=redirect_only,
+    )
+    if badfilter:
+        res.bad.add(f)
+        return
+    f = replace(f, source=line)
+    if popup or main_frame or redirect is not None or _has_entity(inc_d, exc_d):
+        res.engine_network.append(f)
+    else:
+        res.network.append(f)
 
 
 # --------------------------------------------------------------------------
@@ -433,6 +548,19 @@ def parse_abp(lines: Iterable[str]) -> ParseResult:
             continue
         _parse_network(line, res)
     return res
+
+
+def drop_cancelled(results: Iterable[ParseResult]) -> int:
+    """Removes every filter some list cancels with ``$badfilter``. Call once all lists are parsed."""
+    results = list(results)
+    bad = set().union(*(r.bad for r in results))
+    dropped = 0
+    for r in results:
+        for name in ("network", "engine_network"):
+            kept = [f for f in getattr(r, name) if replace(f, source="") not in bad]
+            dropped += len(getattr(r, name)) - len(kept)
+            setattr(r, name, kept)
+    return dropped
 
 
 def parse_hosts(lines: Iterable[str]) -> ParseResult:

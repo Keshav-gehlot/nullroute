@@ -37,6 +37,10 @@
         {
           "file": "data/nullroute-unbreak.txt",
           "license": "GPL-3.0"
+        },
+        {
+          "file": "data/nullroute-extra.txt",
+          "license": "GPL-3.0"
         }
       ]
     },
@@ -81,6 +85,11 @@
       ]
     }
   ],
+  "publicSuffixes": {
+    "url": "https://raw.githubusercontent.com/publicsuffix/list/main/public_suffix_list.dat",
+    "license": "MPL-2.0",
+    "note": "Tells the Android browser where a site ends (bbc.co.uk) and a public suffix begins (co.uk)."
+  },
   "cnameTargets": {
     "url": "https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_original_trackers.txt",
     "license": "MIT",
@@ -95,9 +104,14 @@
         "name": "HaGeZi Threat Intelligence Feeds"
       },
       {
-        "url": "https://raw.githubusercontent.com/mitchellkrogza/Phishing.Database/master/phishing-domains-ACTIVE.txt",
+        "url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE/phishing-domains-ACTIVE1.txt",
         "license": "MIT",
-        "name": "Phishing.Database (active)"
+        "name": "Phishing.Database (active, part 1)"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE/phishing-domains-ACTIVE2.txt",
+        "license": "MIT",
+        "name": "Phishing.Database (active, part 2)"
       }
     ],
     "popular": {

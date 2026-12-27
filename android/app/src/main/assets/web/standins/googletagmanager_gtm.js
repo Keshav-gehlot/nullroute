@@ -1,0 +1,1 @@
+(function(){"use strict";const i=function(){},t=window;t.ga=t.ga||i;const n=t.dataLayer;n instanceof Object&&(n.hide instanceof Object&&typeof n.hide.end=="function"&&n.hide.end(),typeof n.push=="function"&&(n.push=function(e){e instanceof Object&&typeof e.eventCallback=="function"&&setTimeout(e.eventCallback,1)}))})();

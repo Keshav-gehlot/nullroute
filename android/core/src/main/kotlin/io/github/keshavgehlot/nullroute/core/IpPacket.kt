@@ -119,7 +119,12 @@ class UdpPacket(
 
 object Checksum {
     /** RFC 1071 Internet checksum over [off, off+len). */
-    fun of(b: ByteArray, off: Int, len: Int, initial: Long = 0): Int = fold(sum(b, off, len, initial))
+    fun of(b: ByteArray, off: Int, len: Int, initial: Long = 0): Int {
+        NativeAccel.checksum?.let { native ->
+            return native(b, off, len, initial)
+        }
+        return fold(sum(b, off, len, initial))
+    }
 
     /** UDP checksum including the IPv4/IPv6 pseudo-header. Never returns 0 (RFC 768). */
     fun udp(src: ByteArray, dst: ByteArray, packet: ByteArray, udpOff: Int, udpLen: Int): Int {

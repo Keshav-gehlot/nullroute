@@ -32,6 +32,9 @@ object TlsSni {
     const val MAX_HELLO = 16 * 1024
 
     fun parse(b: ByteArray, len: Int = b.size): ServerName {
+        NativeAccel.tlsParseSni?.let { native ->
+            return native(b, len)
+        }
         if (len < 1) return ServerName.NeedMore
         if ((b[0].toInt() and 0xff) != CONTENT_HANDSHAKE) return ServerName.None
         if (len >= 2 && (b[1].toInt() and 0xff) != 3) return ServerName.None
@@ -104,7 +107,7 @@ object TlsSni {
 
     internal fun u16(b: ByteArray, i: Int) = ((b[i].toInt() and 0xff) shl 8) or (b[i + 1].toInt() and 0xff)
 
-    internal fun normalizeHost(raw: String): String? {
+    fun normalizeHost(raw: String): String? {
         val h = raw.trim().lowercase().trimEnd('.')
         return h.takeIf { DomainMatcher.isValidDomain(it) }
     }

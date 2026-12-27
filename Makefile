@@ -20,8 +20,8 @@ test-compiler:
 	cd compiler && python3 -m pytest -q
 
 test-extension: extension
-	node --test extension/tests/*.test.mjs
-	python3 -m pytest extension/tests -q
+	node --test extension/tests/*.test.mjs android/web-tests/*.test.mjs
+	python3 -m pytest extension/tests android/web-tests -q
 
 test: test-compiler test-extension
 

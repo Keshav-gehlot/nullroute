@@ -8,6 +8,21 @@ export function parents(host) {
   return out;
 }
 
+/**
+ * parents() plus uBlock's "name.*" keys, which stand for a site under any ending:
+ * "www.name.co.uk" also looks under "name.*". No public suffix list here, so a
+ * two-part ending is only assumed when its first part is short (co, com, org).
+ */
+export function ruleKeys(host) {
+  const out = parents(host);
+  for (const d of [...out]) {
+    const p = d.split('.');
+    if (p.length > 1) out.push(`${p.slice(0, -1).join('.')}.*`);
+    if (p.length > 2 && p[p.length - 2].length <= 3) out.push(`${p.slice(0, -2).join('.')}.*`);
+  }
+  return out;
+}
+
 /** True if host equals, or is a subdomain of, any domain in the set. */
 export function matchesAny(host, domainSet) {
   if (!host || !domainSet || domainSet.size === 0) return false;

@@ -1,4 +1,5 @@
 import json
+import os
 import re
 from pathlib import Path
 
@@ -6,6 +7,7 @@ import pytest
 
 from nullroute_compiler.abp import parse_abp, parse_hosts
 from nullroute_compiler.domains import minimize, subtract
+from nullroute_compiler import re2_limit
 from nullroute_compiler.targets import chrome, cosmetic, dns, safari
 
 
@@ -32,13 +34,26 @@ def test_negated_types_and_first_party():
     assert f.excluded_resource_types == {"image"} and f.party == "first"
 
 
-def test_unsupported_and_regex_are_skipped_not_approximated():
+def test_regex_filters_and_method_options_are_preserved_for_capable_targets():
     r = parse_abp(["/ad[0-9]+\\.js/", "||x.com^$popup", "||y.com^$redirect=noop.js",
                    "||z.com^$csp=script-src 'none'", "example.com#?#div:-abp-has(.ad)",
-                   "example.com##+js(abort-on-property-read, x)"])
-    assert r.network == [] and r.cosmetic == []
-    assert r.skipped["network:regex"] == 1
-    assert r.skipped["network:option:popup"] == 1
+                   "example.com##+js(abort-on-property-read, x)",
+                   r"/\.googlevideo\.com\/videoplayback\?expire=(?:[02-9]\d+|1[1-68-9]\d+|17[1-7]\d+)&/$xhr,3p,method=get,domain=www.youtube.com"])
+    assert len(r.network) == 2 and r.cosmetic == []
+    assert r.network[0].regex_pattern == r"ad[0-9]+\.js"
+    yt = r.network[1]
+    assert yt.regex_pattern.startswith(r"\.googlevideo")
+    assert yt.request_methods == {"get"}
+    assert yt.resource_types == {"xmlhttprequest"} and yt.party == "third"
+    assert yt.include_domains == {"www.youtube.com"}
+    # Pop-ups and stand-ins are for the browser engine; a rule list can't express them.
+    assert [(f.popup, f.redirect) for f in r.engine_network] == [(True, None), (False, "noop.js")]
+    dnr, _ = chrome.to_dnr(r.network)
+    rule = next(x for x in dnr if "regexFilter" in x["condition"])
+    assert rule["condition"]["requestMethods"] == ["get"]
+    assert rule["condition"]["regexFilter"] == yt.regex_pattern
+    safari_rules, _ = safari.build_network(r.network)
+    assert safari_rules == []
 
 
 def test_entity_domains_rejected():
@@ -132,6 +147,61 @@ def test_chrome_validator_catches_bad_rules():
     errs = chrome.validate(bad)
     assert any("||*" in e for e in errs) and any("duplicate" in e for e in errs)
     assert any("empty resourceTypes" in e for e in errs)
+
+
+def test_re2_limit_fits_or_splits_literal_alternations():
+    small = r"^https?://ads\.example/"
+    assert re2_limit.fit(small) == [small]
+
+    branches = [f"host{i:03d}" for i in range(90)]
+    pattern = r"^https://(?:" + "|".join(branches) + r")\.example/ads"
+    pieces = re2_limit.fit(pattern)
+    assert len(pieces) > 1
+    assert all(re2_limit.fits(piece) for piece in pieces)
+    for branch in branches:
+        url = f"https://{branch}.example/ads"
+        assert any(re.search(piece, url) for piece in pieces)
+    assert not any(re.search(piece, "https://outsider.example/ads") for piece in pieces)
+
+
+def test_re2_limit_matches_chromium_boundaries():
+    # Largest programs Chromium 159's isRegexSupported accepted / first it refused.
+    for refused in ("." * 38, "x.{37,}", "[a-f0-9]{38}", "^https?://.*" + "a" * 104):
+        assert not re2_limit.fits(refused), refused
+    for accepted in ("a" * 100, r"^https?:\/\/pov\.spectrum\.net\/[a-zA-Z0-9]{14,}\.js"):
+        assert re2_limit.fits(accepted), accepted
+
+
+def test_regex_pattern_with_regex_in_an_option_is_not_swallowed():
+    r = parse_abp([r'/^https:\/\/[a-z]{3}\.com\/a\.js$/$script,3p,match-case,header=etag:/^W\/"x"$/',
+                   r"/ads-\d+$/$script,3p"])
+    assert r.skipped["network:option:header"] == 1
+    assert [f.regex_pattern for f in r.network] == [r"ads-\d+$"]
+    assert r.network[0].resource_types == {"script"} and r.network[0].party == "third"
+
+
+def test_ublock_short_option_names():
+    r = parse_abp(["@@||a.com^$ghide", "@@||b.com^$ehide", "@@||c.com^$doc", "||t.com^$from=d.com"])
+    assert not {k: v for k, v in r.skipped.items() if k.startswith("network")}
+    ir, _ = cosmetic.build([], r.network)
+    assert ir["generichide"] == ["a.com"] and ir["elemhide"] == ["b.com"]
+    assert r.network[2].document and r.network[3].include_domains == {"d.com"}
+
+
+def test_chrome_splits_supported_regex_and_drops_oversized_one():
+    branches = [f"host{i:03d}" for i in range(90)]
+    pattern = r"^https://(?:" + "|".join(branches) + r")\.example/ads"
+    rules, stats = chrome.to_dnr(net(f"/{pattern}/"))
+    regex_rules = [r for r in rules if "regexFilter" in r["condition"]]
+    assert len(regex_rules) > 1
+    assert stats["regex_split"] == len(regex_rules) - 1
+    assert chrome.validate(rules) == []
+
+    # A quantified arbitrary-byte expression cannot be divided into literal
+    # alternatives without changing what it matches, so skip the bad rule.
+    rules, stats = chrome.to_dnr(net(r"/x.{500,}y/"))
+    assert rules == []
+    assert stats["regex_oversize_dropped"] == 1
 
 
 # ---------------------------------------------------------------- safari
@@ -272,25 +342,27 @@ def test_scriptlet_parsing_aliases_args_and_escapes():
         "example.com##+js(aopr, adblockDetector)",
         "news.com,~m.news.com##+js(set, ads.enabled, false)",
         "video.com##+js(json-prune, playerResponse.adPlacements playerResponse.playerAds)",
+        "www.youtube.com##+js(json-prune-fetch-response, playerResponse.adPlacements playerResponse.playerAds, , propsToMatch, /player\\?|get_watch/)",
         "shop.com##+js(acs, document.createElement, /ad\\,block/)",
         "x.com##+js(trusted-replace-xhr-response, a, b)",   # unsupported -> skipped
         "##+js(aopr, foo)",                                  # generic -> skipped
-        "google.*##+js(aopr, foo)",                          # entity -> skipped
+        "google.*##+js(aopr, foo)",                          # any suffix -> kept apart
         "blog.com#@#+js()",                                  # disable all on blog.com
     ])
     names = [(s.name, s.args) for s in r.scriptlets]
     assert ("abort-on-property-read", ("adblockDetector",)) in names
     assert ("set-constant", ("ads.enabled", "false")) in names
     assert ("json-prune", ("playerResponse.adPlacements playerResponse.playerAds",)) in names
+    assert ("json-prune-fetch-response", ("playerResponse.adPlacements playerResponse.playerAds", "", "propsToMatch", "/player\\?|get_watch/")) in names
     assert ("abort-current-script", ("document.createElement", "/ad,block/")) in names
     assert r.skipped["scriptlet:unsupported"] == 1
     assert r.skipped["scriptlet:generic"] == 1
-    assert r.skipped["scriptlet:wildcard-domain"] == 1
+    assert [s.include_domains for s in r.entity_scriptlets] == [frozenset({"google.*"})]
     ir, stats = scriptlets.build(r.scriptlets)
     assert ir["byDomain"]["news.com"] == [["set-constant", "ads.enabled", "false"]]
     assert ir["disabled"]["m.news.com"] == ["set-constant|ads.enabled|false"]
     assert ir["disabled"]["blog.com"] == ["*"]
-    assert stats["domains"] == 4
+    assert stats["domains"] == 5
 
 
 def test_removeparam_and_click_id_rules():
@@ -523,3 +595,39 @@ def test_dist_safari_lets_ad_loaders_through_last():
             assert any(re.search(r["trigger"]["url-filter"], url) for r in tail), (name, host)
         # A sibling ad server is NOT let through.
         assert not any(re.search(r["trigger"]["url-filter"], "https://tpc.googlesyndication.com/x") for r in tail)
+
+
+# ---------------------------------------------------------------- browser rule pack
+SAMPLE = Path(__file__).with_name("engine-sample.txt")
+PACK = Path(__file__).parents[2] / "android/core/src/test/resources/engine-sample.bin"
+
+
+def sample_pack():
+    from nullroute_compiler.targets import engine
+    r = parse_abp(SAMPLE.read_text(encoding="utf-8").splitlines())
+    ir, _ = cosmetic.build([*r.cosmetic, *r.entity_cosmetic], r.network, set())
+    return engine.build([*r.network, *r.engine_network], ir, [*r.scriptlets, *r.entity_scriptlets],
+                        "// a comment\ncom\nexample\nuk\nco.uk\n*.ck\n!www.ck\nblogspot.com\n")
+
+
+def test_rule_pack_matches_the_one_the_android_tests_read():
+    blob, stats = sample_pack()
+    if os.environ.get("UPDATE_PACK"):
+        PACK.parent.mkdir(parents=True, exist_ok=True)
+        PACK.write_bytes(blob)
+    assert blob == PACK.read_bytes(), "the pack format changed: rerun with UPDATE_PACK=1 and check FilterPackTest.kt"
+
+
+def test_plain_host_blocks_stay_out_of_the_rule_pack():
+    # They reach the app through the DNS list it already holds.
+    _, stats = sample_pack()
+    assert stats["in_blocklist"] == 1 and stats["filters"] >= 20
+
+
+def test_packed_hosts_match_the_ones_the_android_tests_read():
+    from nullroute_compiler.targets import engine
+    sample = Path(__file__).with_name("host-sample.bin")
+    blob = engine.host_set(["tracker.net", "a.com", "a.com"])
+    if os.environ.get("UPDATE_PACK"):
+        sample.write_bytes(blob)
+    assert blob == sample.read_bytes()

@@ -1,0 +1,37 @@
+! A small list that uses every feature of the browser's rule pack. test_compiler.py compiles it and
+! compares the bytes with the copy the Android tests read, so the two sides can't drift apart.
+||ads.example^
+||cdn.site.example/banner/*
+||cdn.site.example/banner/logo.png
+@@||cdn.site.example/banner/ok.js$script
+/pixel.gif?$image,third-party
+||track.example/collect$~ping,domain=shop.example|~help.shop.example
+|https://start.example/ad
+.example/end.js|
+||upper.example/AdFrame$match-case
+/^https?:\/\/[a-z]{8}\.regex\.example\//$script
+||pop.example^$popup
+||whole.example^$document
+||everything.example^$all
+@@||friend.example^$document
+||loader.example/ad.js$script,redirect=noop.js
+||maybe.example/ad.js$script,redirect-rule=noop.js
+||maybe.example/ad.js$script
+@@||maybe.example/ad.js$script,redirect-rule,domain=player.example
+||post.example/x$method=post
+||deny.example/x$denyallow=ok.deny.example
+||important.example/x.js$important
+@@||important.example/x.js
+||brand.example/promo$domain=shop.*
+##.ad-slot
+###sponsor
+##.ad-slot:has(> .label)
+##[data-ad="1"]
+site.example##.own-ad
+site.example#@#.ad-slot
+shop.*##.deal-of-day
+@@||bare.example^$generichide
+@@||clean.example^$elemhide
+site.example##+js(set-constant, ads, false)
+site.example,video.*##+js(no-window-open-if)
+www.site.example#@#+js(set-constant, ads, false)

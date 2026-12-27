@@ -11,13 +11,15 @@ Output schema (scriptlets.json):
       "byDomain": {domain: [[name, arg1, ...], ...]},
       "disabled": {domain: ["*" | "name|arg1|...", ...]}   # #@#+js exceptions
     }
+
+A domain may be ``name.*``: that name under any public suffix.
 """
 from __future__ import annotations
 
 from collections import defaultdict
 from typing import Iterable
 
-from ..abp import ScriptletFilter, is_valid_domain
+from ..abp import ScriptletFilter, is_entity, is_valid_domain
 
 
 def key(name: str, args: tuple[str, ...] | list[str]) -> str:
@@ -34,14 +36,14 @@ def build(filters: Iterable[ScriptletFilter]) -> tuple[dict, dict]:
                 disabled[d].add(k)
             continue
         for d in f.include_domains:
-            if is_valid_domain(d):
+            if is_valid_domain(d) or is_entity(d):
                 by_domain[d][k] = [f.name, *f.args]
         for d in f.exclude_domains:
             disabled[d].add(k)
 
     out = {
         "byDomain": {d: [v for _, v in sorted(entries.items())] for d, entries in sorted(by_domain.items())},
-        "disabled": {d: sorted(s) for d, s in sorted(disabled.items()) if is_valid_domain(d)},
+        "disabled": {d: sorted(s) for d, s in sorted(disabled.items()) if is_valid_domain(d) or is_entity(d)},
     }
     counts: dict[str, int] = defaultdict(int)
     for entries in out["byDomain"].values():

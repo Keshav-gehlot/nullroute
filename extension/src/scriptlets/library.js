@@ -9,7 +9,8 @@
 // ever used as property paths or patterns — never evaluated as code.
 //
 // This file is concatenated with generated data by scripts/build.mjs; it
-// defines __nullrouteScriptlets(data) and nothing else globally.
+// defines __nullrouteScriptlets(data) and nothing else globally. The Android
+// app and the desktop browser build their page scripts from it too.
 
 /* eslint-disable no-new-func */
 function __nullrouteScriptlets(DATA) {
@@ -210,6 +211,123 @@ function __nullrouteScriptlets(DATA) {
         apply(target, thisArg, args) { return ReflectApply(target, thisArg, args).then(prune); },
       });
     },
+
+    // Prune selected fields from JSON returned by fetch, optionally only for
+    // matching response URLs. Preserve the original Response and its metadata.
+    'json-prune-fetch-response'(rawPrune = '', rawNeedles = '', matchMode = '', rawUrlPattern = '') {
+      const prunePaths = rawPrune.split(/ +/).filter(Boolean).map((p) => p.split('.'));
+      const needlePaths = rawNeedles.split(/ +/).filter(Boolean);
+      if (!prunePaths.length || typeof window.fetch !== 'function') return;
+      let urlPattern = matchMode === 'propsToMatch' ? rawUrlPattern : matchMode;
+      if (urlPattern.startsWith('url:')) urlPattern = urlPattern.slice(4);
+      const urlMatches = urlPattern ? patternToRegex(urlPattern) : null;
+      if (urlPattern && !urlMatches) return;
+      const prune = (obj) => {
+        if (!obj || typeof obj !== 'object') return obj;
+        if (needlePaths.length && !needlePaths.every((p) => hasPath(obj, p))) return obj;
+        for (const path of prunePaths) deletePath(obj, path);
+        return obj;
+      };
+      const wrap = (response, requestUrl = '') => {
+        if (!(response instanceof Response)) return response;
+        const url = response.url || requestUrl || '';
+        if (urlMatches) {
+          urlMatches.lastIndex = 0;
+          if (!urlMatches.test(url)) return response;
+        }
+        const originalJson = typeof response.json === 'function' ? response.json.bind(response) : null;
+        const originalText = typeof response.text === 'function' ? response.text.bind(response) : null;
+        const originalArrayBuffer = typeof response.arrayBuffer === 'function' ? response.arrayBuffer.bind(response) : null;
+        const originalClone = typeof response.clone === 'function' ? response.clone.bind(response) : null;
+        try {
+          if (originalJson) {
+            Object.defineProperty(response, 'json', { configurable: true, value: () => originalJson().then(prune) });
+          }
+          if (originalText) {
+            Object.defineProperty(response, 'text', { configurable: true, value: () => originalText().then((text) => {
+              try { return JSON.stringify(prune(JSON.parse(text))); } catch { return text; }
+            }) });
+          }
+          if (originalArrayBuffer) {
+            Object.defineProperty(response, 'arrayBuffer', { configurable: true, value: () => originalArrayBuffer().then((buf) => {
+              try {
+                const text = new TextDecoder().decode(buf);
+                const pruned = JSON.stringify(prune(JSON.parse(text)));
+                return new TextEncoder().encode(pruned).buffer;
+              } catch {
+                return buf;
+              }
+            }) });
+          }
+          if (originalClone) {
+            Object.defineProperty(response, 'clone', { configurable: true, value: () => wrap(originalClone(), url) });
+          }
+        } catch { /* a non-extensible response remains unchanged */ }
+        return response;
+      };
+      const originalFetch = window.fetch;
+      window.fetch = new Proxy(originalFetch, {
+        apply(target, thisArg, args) {
+          let reqUrl = '';
+          try {
+            const first = args[0];
+            reqUrl = typeof first === 'string' ? first : (first && typeof first.url === 'string' ? first.url : '');
+          } catch { /* ignore */ }
+          return ReflectApply(target, thisArg, args).then((resp) => wrap(resp, reqUrl));
+        },
+      });
+    },
+
+    // XHR variant used by current YouTube player requests. Read through the
+    // native getters and rewrite only matching JSON responses.
+    'json-prune-xhr-response'(rawPrune = '', rawNeedles = '', matchMode = '', rawUrlPattern = '') {
+      const prunePaths = rawPrune.split(/ +/).filter(Boolean).map((p) => p.split('.'));
+      const needlePaths = rawNeedles.split(/ +/).filter(Boolean);
+      if (!prunePaths.length || typeof XMLHttpRequest !== 'function') return;
+      let urlPattern = matchMode === 'propsToMatch' ? rawUrlPattern : matchMode;
+      if (urlPattern.startsWith('url:')) urlPattern = urlPattern.slice(4);
+      const urlMatches = urlPattern ? patternToRegex(urlPattern) : null;
+      if (urlPattern && !urlMatches) return;
+      const prune = (obj) => {
+        if (!obj || typeof obj !== 'object') return obj;
+        if (needlePaths.length && !needlePaths.every((p) => hasPath(obj, p))) return obj;
+        for (const path of prunePaths) deletePath(obj, path);
+        return obj;
+      };
+      const asked = new WeakMap(); // xhr -> address, out of the page's sight
+      const matches = (xhr) => {
+        if (!urlMatches) return true;
+        urlMatches.lastIndex = 0;
+        return urlMatches.test(xhr.responseURL || asked.get(xhr) || '');
+      };
+      const rewriteText = (xhr, text) => {
+        if (typeof text !== 'string' || !matches(xhr)) return text;
+        try { return JSON.stringify(prune(JSON.parse(text))); } catch { return text; }
+      };
+      const proto = XMLHttpRequest.prototype;
+      const nativeOpen = proto.open;
+      proto.open = new Proxy(nativeOpen, {
+        apply(target, thisArg, args) {
+          try { asked.set(thisArg, String(args[1] || '')); } catch { /* ignore */ }
+          return ReflectApply(target, thisArg, args);
+        },
+      });
+      for (const property of ['responseText', 'response']) {
+        const descriptor = getOwnPropertyDescriptor(proto, property);
+        if (!descriptor || typeof descriptor.get !== 'function' || !descriptor.configurable) continue;
+        defineProperty(proto, property, {
+          configurable: descriptor.configurable,
+          enumerable: descriptor.enumerable,
+          get() {
+            const value = ReflectApply(descriptor.get, this, []);
+            if (!matches(this)) return value;
+            if (property === 'responseText' || typeof value === 'string') return rewriteText(this, value);
+            if (value && typeof value === 'object') return prune(value);
+            return value;
+          },
+        });
+      }
+    },
   };
 
   function wrapTimer(name, needle, delay) {
@@ -250,27 +368,50 @@ function __nullrouteScriptlets(DATA) {
     if (!obj || typeof obj !== 'object') return;
     const [key, ...rest] = keys;
     if (key === '[]') { for (const v of Object.values(obj)) deletePath(v, rest); return; }
+    if (key === '[-]') {
+      if (Array.isArray(obj) && obj.length) {
+        if (!rest.length) obj.pop();
+        else deletePath(obj[obj.length - 1], rest);
+      }
+      return;
+    }
     if (!rest.length) { try { delete obj[key]; } catch { /* ignore */ } return; }
     deletePath(obj[key], rest);
   }
 
   // ---------------------------------------------------------------- dispatch
+  // Fixes this file doesn't implement come from uBlock Origin. Whoever assembles the page
+  // script puts ubo.js in place of the next line; nothing of it runs until a rule needs it.
+  /* __UBO__ */
+  let more = null;
+  const run = ([name, ...args]) => {
+    let fn = S[name];
+    if (!fn && typeof __nullrouteUbo === 'function') fn = (more ||= __nullrouteUbo())[name];
+    if (!fn) return;
+    try { fn(...args); } catch { /* one bad rule must not stop the rest */ }
+  };
+  if (DATA.calls) return void DATA.calls.forEach(run); // already resolved for this page
+
   const host = location.hostname;
   if (!host) return;
   const parts = host.split('.');
   const chain = parts.map((_, i) => parts.slice(i).join('.'));
+  // "name.*" rules cover a site under any ending: name.com, name.to, name.co.uk.
+  for (const d of [...chain]) {
+    const p = d.split('.');
+    if (p.length > 1) chain.push(`${p.slice(0, -1).join('.')}.*`);
+    if (p.length > 2 && p[p.length - 2].length <= 3) chain.push(`${p.slice(0, -2).join('.')}.*`);
+  }
   const disabled = new Set();
   for (const d of chain) for (const k of DATA.disabled[d] || []) disabled.add(k);
   if (disabled.has('*')) return;
   const seen = new Set();
   for (const d of chain) {
-    for (const [name, ...args] of DATA.byDomain[d] || []) {
-      const key = [name, ...args].join('|');
+    for (const call of DATA.byDomain[d] || []) {
+      const key = call.join('|');
       if (seen.has(key) || disabled.has(key)) continue;
       seen.add(key);
-      const fn = S[name];
-      if (!fn) continue;
-      try { fn(...args); } catch { /* one bad rule must not stop the rest */ }
+      run(call);
     }
   }
 }

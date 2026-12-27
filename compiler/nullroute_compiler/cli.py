@@ -7,7 +7,8 @@ Outputs:
     dist/chrome/cosmetic.json          element-hiding data for the extension
     dist/chrome/rulesets.json          ruleset metadata (names, counts)
     dist/safari/<blocker>.json         WebKit content-blocker lists
-    dist/dns/blocklist.txt             one domain per line (Android sinkhole)
+    dist/dns/blocklist.txt             one domain per line (DNS sinkholes)
+    dist/dns/blocklist.bin             the same names, hashed and sorted for the Android app
     dist/dns/allowlist.txt
     dist/rep/...                       phishing/malware hash-prefix set + shards
     dist/report.json                   stats, list versions, sha256 of outputs
@@ -24,9 +25,9 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .abp import ParseResult, detect_format, parse_abp, parse_hosts
+from .abp import ParseResult, detect_format, drop_cancelled, parse_abp, parse_hosts
 from . import reputation
-from .targets import chrome, cosmetic, dns, params, safari, scriptlets
+from .targets import chrome, cosmetic, dns, engine, params, safari, scriptlets
 
 ALL_TARGETS = ("chrome", "safari", "dns")
 from .validate import validate_selectors
@@ -41,7 +42,8 @@ def fetch(url: str, cache: Path | None, offline: bool, name: str) -> str:
             raise SystemExit(f"--offline but no cached copy of {url} at {cached}")
         return cached.read_text(encoding="utf-8", errors="replace")
     last_err = None
-    for attempt in range(3):
+    for wait in (0, 2, 5, 15, 40):  # GitHub's CDN has minutes where it answers 503
+        time.sleep(wait)
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -54,7 +56,6 @@ def fetch(url: str, cache: Path | None, offline: bool, name: str) -> str:
             return text
         except Exception as e:  # noqa: BLE001 - retried, then reported
             last_err = e
-            time.sleep(2 ** attempt)
     if cached and cached.exists():
         print(f"  ! fetch failed ({last_err}); using cached {cached.name}", file=sys.stderr)
         return cached.read_text(encoding="utf-8", errors="replace")
@@ -125,13 +126,15 @@ def main(argv: list[str] | None = None) -> int:
                       "skipped": dict(result.skipped.most_common())},
         }
 
+    report["cancelledByBadfilter"] = drop_cancelled(parsed.values())
+
     def targeting(platform: str) -> list[dict]:
         return [rs for rs in config["rulesets"] if platform in rs.get("targets", ALL_TARGETS)]
 
     chrome_sets, safari_sets, dns_sets = targeting("chrome"), targeting("safari"), targeting("dns")
 
     # ---- Cosmetic: validate every selector once, build per-platform IR ------
-    all_cosmetic = [c for r in parsed.values() for c in r.cosmetic]
+    all_cosmetic = [c for r in parsed.values() for c in (*r.cosmetic, *r.entity_cosmetic)]
     invalid: set[str] = set()
     if args.validate_selectors != "off" and all_cosmetic:
         selectors = sorted({c.selector for c in all_cosmetic})
@@ -144,29 +147,27 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(str(e))
             print(f"  ! selector validation skipped: {e}", file=sys.stderr)
 
-    def cosmetic_for(sets: list[dict]):
-        return cosmetic.build([c for rs in sets for c in parsed[rs["id"]].cosmetic],
+    def cosmetic_for(sets: list[dict], entities: bool = False):
+        return cosmetic.build([c for rs in sets for r in [parsed[rs["id"]]]
+                               for c in (*r.cosmetic, *(r.entity_cosmetic if entities else ()))],
                               [n for rs in sets for n in parsed[rs["id"]].network], invalid)
 
-    cosmetic_ir, cstats = cosmetic_for(chrome_sets)
+    cosmetic_ir, cstats = cosmetic_for(chrome_sets, entities=True)
     report["cosmetic"] = cstats
     report["files"]["chrome/cosmetic.json"] = write_json(out / "chrome" / "cosmetic.json", cosmetic_ir)
 
-    # ---- Generic element hiding for the Android NullRoute Browser -----------------
-    # Same rules as the extension's generic.css (see extension/scripts/build.mjs).
-    generic = list(cosmetic_ir["generic"])
-    excluded = set(cosmetic_ir.get("generichide", [])) | set(cosmetic_ir.get("elemhide", []))
-    generic_set = set(generic)
-    for domain, sels in cosmetic_ir.get("exceptions", {}).items():
-        if any(x in generic_set for x in sels):
-            excluded.add(domain)
-    css = "\n".join(",\n".join(generic[i:i + 400]) + "{display:none!important}" for i in range(0, len(generic), 400))
+    # ---- Rule pack for the Android browser ------------------------------------
+    # Plain host blocks reach the app through dns/blocklist.bin, so it needs the DNS sets only
+    # for what a host name can't express.
+    psl = fetch(config["publicSuffixes"]["url"], args.cache, args.offline, "public-suffixes")
+    browser_sets = [parsed[rs["id"]] for rs in chrome_sets if rs in dns_sets]
+    blob, estats = engine.build(
+        [f for r in browser_sets for f in (*r.network, *r.engine_network)], cosmetic_ir,
+        [c for r in browser_sets for c in (*r.scriptlets, *r.entity_scriptlets)], psl)
     (out / "web").mkdir(parents=True, exist_ok=True)
-    blob = (css + "\n").encode()
-    (out / "web" / "generic.css").write_bytes(blob)
-    report["files"]["web/generic.css"] = hashlib.sha256(blob).hexdigest()
-    report["files"]["web/generic-excluded.txt"] = write_lines(
-        out / "web" / "generic-excluded.txt", sorted(excluded), ["Sites that opted out of generic element hiding"])
+    (out / "web" / "engine.bin").write_bytes(blob)
+    report["files"]["web/engine.bin"] = hashlib.sha256(blob).hexdigest()
+    report["browser"] = estats
 
     # ---- Chrome DNR ---------------------------------------------------------
     meta = []
@@ -206,7 +207,8 @@ def main(argv: list[str] | None = None) -> int:
         {"generatedAt": report["generatedAt"], "rulesets": meta}, pretty=True)
 
     # ---- Chrome scriptlets (MAIN-world defusers) ------------------------------
-    sc_ir, sc_stats = scriptlets.build(s for rs in chrome_sets for s in parsed[rs["id"]].scriptlets)
+    sc_ir, sc_stats = scriptlets.build(s for rs in chrome_sets for r in [parsed[rs["id"]]]
+                                      for s in (*r.scriptlets, *r.entity_scriptlets))
     report["files"]["chrome/scriptlets.json"] = write_json(out / "chrome" / "scriptlets.json", sc_ir)
     report["scriptlets"] = sc_stats
 
@@ -245,6 +247,9 @@ def main(argv: list[str] | None = None) -> int:
     header = [f"NullRoute DNS blocklist — generated {report['generatedAt']}",
               "Sources: " + ", ".join(s.get("url") or s["file"] for rs in dns_sets for s in rs["sources"])]
     report["files"]["dns/blocklist.txt"] = write_lines(out / "dns" / "blocklist.txt", block, header)
+    packed = engine.host_set(block)
+    (out / "dns" / "blocklist.bin").write_bytes(packed)
+    report["files"]["dns/blocklist.bin"] = hashlib.sha256(packed).hexdigest()
     report["files"]["dns/allowlist.txt"] = write_lines(out / "dns" / "allowlist.txt", allow, header)
     report["dns"] = dstats
 

@@ -11,9 +11,9 @@ import kotlin.test.assertTrue
 
 /** "Avoid ad-blocker detection": loader hosts get through, ad servers and trackers don't. */
 class CompatTest {
-    private val compat = File("../../dist/dns/compat.txt").bufferedReader().use { DomainMatcher.readList(it) }
+    private val compat = File("../../dist/dns/compat.txt").inputStream().use(HostSet::read)
     private val matcher = DomainMatcher(
-        setOf("googlesyndication.com", "doubleclick.net", "fundingchoicesmessages.google.com", "googleapis.com"),
+        HostSet.of(setOf("googlesyndication.com", "doubleclick.net", "fundingchoicesmessages.google.com", "googleapis.com")),
         compat = compat,
     )
     private val resolver = listOf(byteArrayOf(10, 111, 222.toByte(), 2))
@@ -26,8 +26,8 @@ class CompatTest {
 
     @Test
     fun shippedListHoldsTheVideoAndAdLoaders() {
-        assertTrue("imasdk.googleapis.com" in compat && "pagead2.googlesyndication.com" in compat)
-        assertTrue("fundingchoicesmessages.google.com" !in compat, "Google's adblock nag stays blocked")
+        assertTrue(compat.has("imasdk.googleapis.com") && compat.has("pagead2.googlesyndication.com"))
+        assertTrue(!compat.has("fundingchoicesmessages.google.com"), "Google's adblock nag stays blocked")
     }
 
     @Test
@@ -64,8 +64,8 @@ class CompatTest {
 
     @Test
     fun userBlockStillWinsAndLoaderIsNotReblockedByItsCname() {
-        val strict = DnsPacketProcessor(DomainMatcher(setOf("googlesyndication.com", "doubleclick.net"),
-            userBlocked = setOf("pagead2.googlesyndication.com"), compat = compat), resolver, compatMode = CompatMode.EVERYWHERE)
+        val strict = DnsPacketProcessor(DomainMatcher(HostSet.of(setOf("googlesyndication.com", "doubleclick.net")),
+            userBlocked = HostSet.of(setOf("pagead2.googlesyndication.com")), compat = compat), resolver, compatMode = CompatMode.EVERYWHERE)
         val q = query("pagead2.googlesyndication.com")
         assertEquals(Verdict.BLOCKED_BY_USER, assertIs<Decision.Respond>(strict.process(q, q.size)).event.verdict)
 

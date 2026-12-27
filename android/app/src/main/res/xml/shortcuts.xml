@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="tab"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_tab"
+        android:shortcutShortLabel="@string/shortcut_tab">
+        <intent
+            android:action="io.github.keshavgehlot.nullroute.NEW_TAB"
+            android:targetClass="io.github.keshavgehlot.nullroute.ui.MainActivity"
+            android:targetPackage="io.github.keshavgehlot.nullroute" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="private"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_private"
+        android:shortcutShortLabel="@string/shortcut_private">
+        <intent
+            android:action="io.github.keshavgehlot.nullroute.NEW_PRIVATE_TAB"
+            android:targetClass="io.github.keshavgehlot.nullroute.ui.MainActivity"
+            android:targetPackage="io.github.keshavgehlot.nullroute" />
+    </shortcut>
+</shortcuts>

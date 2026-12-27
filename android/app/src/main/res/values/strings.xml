@@ -17,4 +17,8 @@
     <string name="widget_off">Protection off</string>
     <string name="widget_starting">Starting…</string>
     <string name="widget_turn_on">Turn on</string>
+    <string name="share_target">Open in NullRoute</string>
+    <string name="shortcut_tab">New tab</string>
+    <string name="shortcut_private">New private tab</string>
+    <string name="google_oauth_web_client_id" translatable="false">524096618604-shddrutff2ntj1dtl39otqtu6se74a02.apps.googleusercontent.com</string>
 </resources>

@@ -13,6 +13,7 @@ from typing import Iterable
 
 from ..abp import NetworkFilter
 from ..domains import minimize
+from .. import re2_limit
 
 PRIORITY_BLOCK = 1
 PRIORITY_ALLOW = 2
@@ -40,6 +41,10 @@ def _condition_key(f: NetworkFilter) -> dict:
         cond["excludedInitiatorDomains"] = sorted(f.exclude_domains)
     if f.exclude_request_domains:
         cond["excludedRequestDomains"] = sorted(f.exclude_request_domains)
+    if f.request_methods:
+        cond["requestMethods"] = sorted(f.request_methods)
+    if f.excluded_request_methods:
+        cond["excludedRequestMethods"] = sorted(f.excluded_request_methods)
     if f.match_case:
         cond["isUrlFilterCaseSensitive"] = True
     return cond
@@ -82,7 +87,21 @@ def to_dnr(filters: Iterable[NetworkFilter], hosts: Iterable[str] = ()) -> tuple
             grouped[key].add(domain)
             stats["folded"] += 1
             continue
-        if f.pattern:
+        if f.regex_pattern:
+            fitted = re2_limit.fit(f.regex_pattern)
+            if not fitted:
+                stats["regex_oversize_dropped"] += 1
+                continue
+            if len(fitted) > 1:
+                stats["regex_split"] += len(fitted) - 1
+            for regex in fitted:
+                regex_cond = dict(cond)
+                regex_cond["regexFilter"] = regex
+                body = {"priority": priority, "action": action, "condition": regex_cond}
+                singles[json.dumps(body, sort_keys=True)] = body
+                stats["url_filter"] += 1
+            continue
+        elif f.pattern:
             cond["urlFilter"] = f.pattern
         body = {"priority": priority, "action": action, "condition": cond}
         singles[json.dumps(body, sort_keys=True)] = body
@@ -157,6 +176,8 @@ def validate(rules: list[dict]) -> list[str]:
             errors.append(f"rule {rid}: both urlFilter and regexFilter")
         if "regexFilter" in c and len(c["regexFilter"]) > 1000:
             errors.append(f"rule {rid}: regexFilter suspiciously long")
+        if "regexFilter" in c and not re2_limit.fits(c["regexFilter"]):
+            errors.append(f"rule {rid}: regexFilter exceeds conservative RE2 compile-size limit")
         if r["action"]["type"] == "redirect":
             red = r["action"].get("redirect", {})
             if not (red.get("url") or red.get("extensionPath") or red.get("transform")):

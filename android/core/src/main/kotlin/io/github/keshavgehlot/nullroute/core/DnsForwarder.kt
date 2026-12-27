@@ -82,13 +82,16 @@ class DnsForwarder(
 
     /** Relays the query; returns the reply packet, or null if every resolver failed. */
     private fun exchange(d: Decision.Forward): ByteArray? {
-        for (upstream in upstreams()) {
+        val servers = upstreams()
+        for ((i, upstream) in servers.withIndex()) {
+            // Android gives up after 5 s, so a server that stays silent mustn't use up the next one's time.
+            val wait = if (i == servers.lastIndex) timeoutMs else minOf(timeoutMs, 1500)
             try {
                 openSocket().use { socket ->
-                    socket.soTimeout = timeoutMs
+                    socket.soTimeout = wait
                     socket.send(DatagramPacket(d.query, d.query.size, upstream))
                     val buf = ByteArray(4096)
-                    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.toLong())
+                    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(wait.toLong())
                     while (System.nanoTime() < deadline) {
                         val resp = DatagramPacket(buf, buf.size)
                         socket.receive(resp)

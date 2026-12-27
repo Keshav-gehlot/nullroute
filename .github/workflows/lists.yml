@@ -28,6 +28,15 @@ jobs:
       - name: Test compiled output (canaries, budgets, hashes)
         working-directory: compiler
         run: python -m pytest -v
+      - name: Sign report.json (optional ECDSA P-256 detached signature)
+        if: env.SIGNING_KEY != ''
+        env:
+          SIGNING_KEY: ${{ secrets.LISTS_SIGNING_PRIVATE_KEY_PEM }}
+        run: |
+          pip install cryptography
+          printf '%s\n' "$SIGNING_KEY" > /tmp/lists_key.pem
+          python compiler/sign_report.py sign --key /tmp/lists_key.pem --report dist/report.json
+          rm -f /tmp/lists_key.pem
       - name: Publish to the lists branch
         run: |
           cd dist

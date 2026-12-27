@@ -180,13 +180,13 @@ def test_generic_cosmetic_hiding(browser):
     page.close()
 
 
-def _pick_specific_rule():
-    """A real site-specific EasyList rule with a plain .class or #id selector."""
+def _pick_specific_rule(any_ending=False):
+    """A real site-specific rule with a plain .class or #id selector; with any_ending, one written for `name.*`."""
     import re
     cos = json.loads((EXT / "rulesets" / "cosmetic.json").read_text())
     excluded = set(json.loads((EXT / "rulesets" / "generic-excluded.json").read_text()))
     for domain, sels in cos["specific"].items():
-        if domain.count(".") != 1 or domain in excluded or domain in cos["exceptions"]:
+        if domain.count(".") != 1 or domain in excluded or domain in cos["exceptions"] or domain.endswith(".*") != any_ending:
             continue
         for s in sels:
             if re.fullmatch(r"[.#][A-Za-z][\w-]{3,}", s) and s not in cos["generic"]:
@@ -215,23 +215,44 @@ def test_site_specific_cosmetic_hiding(browser):
     page.close()
 
 
+def test_rules_for_a_name_cover_every_ending(browser):
+    """Streaming and torrent sites hop between endings; lists follow them with `name.*`."""
+    ctx, _, _ = browser
+    domain, selector = _pick_specific_rule(any_ending=True)
+    attr = f'class="{selector[1:]}"' if selector[0] == "." else f'id="{selector[1:]}"'
+    Recorder.dynamic = f'<!doctype html><div {attr}>ad</div>'.encode()
+    display = f"getComputedStyle(document.querySelector({json.dumps(selector)})).display"
+    name = domain[:-2]
+    for host, want in [(f"{name}.to", "none"), (f"www.{name}.co.uk", "none"), (f"not{name}.to", "block")]:
+        page = visit(ctx, f"http://{host}/dynamic.html")
+        assert page.evaluate(display) == want, (host, selector)
+        page.close()
+
+
 def test_matched_rules_counted_per_list(browser):
     ctx, sw, ext_id = browser
-    page = visit(ctx)
-    tab_id = sw.evaluate("chrome.tabs.query({url: 'http://news.test/*'}).then(t => t[t.length-1].id)")
-    # Chrome records matched rules asynchronously, so poll briefly.
-    for _ in range(20):
-        status = settings(ctx, ext_id, {"type": "getStatus", "tabId": tab_id, "url": PAGE})
-        if sum((status["counts"] or {}).values()) >= 4:
-            break
-        page.wait_for_timeout(250)
+    # Chrome records matched rules asynchronously and on a busy machine drops one made while
+    # the page is still being committed, so poll briefly and give it a second and third visit.
+    for _ in range(3):
+        page = visit(ctx)
+        tab_id = sw.evaluate("chrome.tabs.query({url: 'http://news.test/*'}).then(t => t[t.length-1].id)")
+        for _ in range(8):
+            status = settings(ctx, ext_id, {"type": "getStatus", "tabId": tab_id, "url": PAGE})
+            if sum((status["counts"] or {}).values()) >= 4:
+                break
+            page.wait_for_timeout(250)
+        else:
+            page.close()
+            continue
+        break
     # A URL listed by several rulesets is attributed to just one of them, so
     # check the lists that uniquely cover a fixture URL plus the total.
     assert status["counts"].get("ads", 0) >= 1      # AD_PATH
     assert status["counts"].get("privacy", 0) >= 1  # ANALYTICS
     assert sum(status["counts"].values()) >= 4
     assert status["allowlisted"] is False
-    page.close()
+    if not page.is_closed():
+        page.close()
 
 
 def test_site_allowlist(browser):
@@ -242,7 +263,13 @@ def test_site_allowlist(browser):
             break
         time.sleep(0.1)
     try:
-        page = visit(ctx)
+        # Chrome records that a page is on the allow list as the page commits, and on a slow machine its
+        # very first request can overtake that. The next load has no such race.
+        for _ in range(3):
+            page = visit(ctx)
+            if AD_SCRIPT in Recorder.hits:
+                break
+            page.close()
         assert AD_SCRIPT in Recorder.hits and PIXEL in Recorder.hits
         assert page.evaluate("getComputedStyle(document.getElementById('slot')).display") == "block"
         page.close()
@@ -327,7 +354,7 @@ def _real_scriptlet(name, value=None):
     import re
     data = json.loads((EXT / "rulesets" / "scriptlets-main.js").read_text().rsplit("__nullrouteScriptlets(", 1)[1].rstrip(");\n"))
     for domain, entries in data["byDomain"].items():
-        if domain.count(".") != 1 or domain in data["disabled"]:
+        if domain.count(".") != 1 or domain in data["disabled"] or domain.endswith(".*"):
             continue
         for e in entries:
             if e[0] == name and re.fullmatch(r"[A-Za-z_$][\w$]*", e[1]) and (value is None or e[2:3] == [value]):

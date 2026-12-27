@@ -1,6 +1,7 @@
 package io.github.keshavgehlot.nullroute.vpn
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -14,6 +15,7 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
 import androidx.core.app.NotificationCompat
@@ -31,13 +33,19 @@ import io.github.keshavgehlot.nullroute.core.UdpPacket
 import io.github.keshavgehlot.nullroute.core.Verdict
 import io.github.keshavgehlot.nullroute.data.Upstream
 import io.github.keshavgehlot.nullroute.ui.MainActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.DatagramSocket
@@ -57,7 +65,7 @@ import java.util.concurrent.atomic.AtomicLong
  * everything else is relayed to the real resolver over a socket protected from
  * the tunnel.
  *
- * Full-tunnel mode (opt-in, "Inspect all connections") routes everything:
+ * Full-tunnel mode (opt-in, "Check every connection") routes everything:
  * DNS to any address is filtered, and TCP/UDP flows are re-originated by
  * [FlowRelay], which refuses connections whose TLS SNI or HTTP Host is
  * blocked. NullRoute's own traffic (list updates, reputation shards) is
@@ -68,7 +76,8 @@ class NullRouteVpnService : VpnService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
 
-    private var tun: ParcelFileDescriptor? = null
+    @Volatile private var tun: ParcelFileDescriptor? = null
+    private var starting: Job? = null
     private var tunOut: FileOutputStream? = null
     private var loop: TunnelLoop? = null
     private var loopThread: Thread? = null
@@ -80,6 +89,8 @@ class NullRouteVpnService : VpnService() {
     private val networkDns = ConcurrentHashMap<Network, Pair<Boolean, List<InetAddress>>>()
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val pendingBlocked = AtomicLong()
+    /** Rings when something was logged, so nothing runs while the phone is quiet. */
+    private val activity = Channel<Unit>(Channel.CONFLATED)
     private var foreground = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -98,7 +109,10 @@ class NullRouteVpnService : VpnService() {
                 }
             }
             // null action = started by the system (always-on VPN) or our own START
-            else -> if (tun == null) scope.launch { start() }
+            else -> if (tun == null && starting?.isActive != true) {
+                goForeground() // first: Android ends an app that takes longer than a few seconds over this
+                starting = scope.launch { start() }
+            }
         }
         return START_STICKY
     }
@@ -122,10 +136,15 @@ class NullRouteVpnService : VpnService() {
                 writeToTunnel = ::writePacket,
                 onEvent = ::record,
             )
+            currentCoroutineContext().ensureActive() // turned off again while the lists were loading
             establish()
+            currentCoroutineContext().ensureActive()
             goForeground()
-            startStatsTicker()
+            watchActivity()
             app.vpnState.value = VpnState.Running
+        } catch (e: CancellationException) {
+            release()
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "start failed", e)
             app.vpnState.value = VpnState.Failed(e.message ?: e.javaClass.simpleName)
@@ -137,7 +156,8 @@ class NullRouteVpnService : VpnService() {
     @Synchronized
     private fun establish() {
         val full = app.settings.current.fullTunnel
-        processor!!.anyResolver = full
+        val proc = processor ?: throw IllegalStateException("DNS processor not initialized")
+        proc.anyResolver = full
         val builder = Builder()
             .setSession(getString(R.string.app_name))
             .setMtu(1500)
@@ -179,7 +199,7 @@ class NullRouteVpnService : VpnService() {
             isBlocked = { host -> processor?.matcher?.verdict(host)?.blocked == true },
             onBlocked = ::recordConnection,
         ).also { it.start() } else null
-        val newLoop = TunnelLoop(FileInputStream(newTun.fileDescriptor), processor!!, ::handle, relay)
+        val newLoop = TunnelLoop(FileInputStream(newTun.fileDescriptor), proc, ::handle, relay)
         loop = newLoop
         loopThread = Thread({
             try {
@@ -206,6 +226,7 @@ class NullRouteVpnService : VpnService() {
     private fun record(event: QueryEvent) {
         app.queryLog.add(event)
         if (event.verdict.blocked) pendingBlocked.incrementAndGet()
+        activity.trySend(Unit)
     }
 
     /** A connection refused by its TLS SNI / HTTP Host in full-tunnel mode. */
@@ -324,7 +345,7 @@ class NullRouteVpnService : VpnService() {
     }
 
     private fun buildNotification(): Notification {
-        val today = app.settings.blockedToday()
+        val today = app.counter.today
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, stopIntent(this), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, NullRouteApp.CHANNEL_STATUS)
@@ -340,24 +361,28 @@ class NullRouteVpnService : VpnService() {
             .build()
     }
 
-    private fun startStatsTicker() = scope.launch {
-        var lastLog = -1L
+    /** Passes counts on to the app at most once a second and to the notification every ten. */
+    private fun watchActivity() = scope.launch {
+        var shownAt = 0L
+        var stale = false
         while (isActive) {
-            delay(1_000)
-            val (_, total) = app.queryLog.counts()
-            if (total != lastLog) { lastLog = total; app.logVersion.value = total }
+            // With the notification behind, wait for more only so long before catching up.
+            val more = if (stale) withTimeoutOrNull(10_000) { activity.receive() } else activity.receive()
+            if (more != null) delay(1_000)
+            app.logVersion.value = app.queryLog.counts().second
             val n = pendingBlocked.getAndSet(0)
-            if (n > 0) {
-                app.settings.addBlocked(n)
-                if (foreground) runCatching {
-                    getSystemService(android.app.NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
-                }
+            if (n > 0) { app.counter.add(n); stale = true }
+            val now = SystemClock.elapsedRealtime()
+            if (stale && foreground && now - shownAt >= 10_000) {
+                shownAt = now; stale = false
+                runCatching { getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification()) }
             }
         }
     }
 
     // ---- teardown -------------------------------------------------------------
-    private fun shutdown(keepState: Boolean = false) {
+    @Synchronized
+    private fun release() {
         loop?.stop()
         relay?.stop()
         relay = null
@@ -367,7 +392,13 @@ class NullRouteVpnService : VpnService() {
         loop = null
         forwarder?.shutdown()
         forwarder = null
-        app.settings.addBlocked(pendingBlocked.getAndSet(0))
+    }
+
+    private fun shutdown(keepState: Boolean = false) {
+        starting?.cancel()
+        release()
+        app.counter.add(pendingBlocked.getAndSet(0))
+        app.counter.save()
         networkCallback?.let { runCatching { connectivity.unregisterNetworkCallback(it) } }
         networkCallback = null
         networkDns.clear()
