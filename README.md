@@ -1,7 +1,7 @@
 <h1 align="center">NullRoute</h1>
 
 <p align="center">
-  <b>A cross-platform ad, tracker and phishing blocker: a Chrome extension, an Android app and an iOS Safari blocker, all built from one filter-compilation pipeline.</b>
+  <b>An ad, tracker and phishing blocker built from one filter-compilation pipeline: a browser for Android with phone-wide protection, a Chrome extension, a desktop browser and an iOS Safari blocker.</b>
 </p>
 
 <p align="center">
@@ -9,18 +9,19 @@
   <img alt="Android" src="https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-3DDC84?logo=android&logoColor=white">
   <img alt="iOS" src="https://img.shields.io/badge/iOS-SwiftUI%20%2B%20Safari-000000?logo=apple&logoColor=white">
   <img alt="Compiler" src="https://img.shields.io/badge/compiler-Python%203-3776AB?logo=python&logoColor=white">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-165%20passing-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-323%20passing-2ea44f">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue">
 </p>
 
-NullRoute compiles the community-maintained lists that power uBlock Origin and AdGuard (EasyList, EasyPrivacy, uBlock filters, AdGuard's CNAME-cloaking lists and StevenBlack hosts, about 529,000 lines) into the native, OS-enforced rule format each platform expects. It also turns 2.2 million phishing, scam and malware domains from threat feeds into a **privacy-preserving reputation lookup**: sites are checked on the device, and the rare possible match is confirmed without revealing which site you're visiting.
+NullRoute compiles the community-maintained lists that power uBlock Origin and AdGuard (EasyList, EasyPrivacy, uBlock filters, AdGuard's CNAME-cloaking lists and StevenBlack hosts, about 558,000 lines) into the native rule format each platform expects. It also turns 1.2 million phishing, scam and malware domains from threat feeds into a **privacy-preserving reputation lookup**: sites are checked on the device, and the rare possible match is confirmed without revealing which site you're visiting.
 
-**Blocking always runs inside the browser or OS engine.** NullRoute never proxies your browsing to a server, never sees page contents and keeps no browsing history on disk.
+**Blocking always runs on your own device.** NullRoute has no server: nothing you open is sent to it, and nothing about you is collected.
 
 | Platform | Mechanism | What it blocks |
 |---|---|---|
 | **Chrome** (MV3) | `declarativeNetRequest` static and dynamic rules, user-origin CSS, MAIN-world scriptlets, content settings, navigation checks | Network requests, CNAME-cloaked trackers, click-ID link tracking, anti-adblock scripts and on-page ad slots; Brave Shields-style per-site controls; **dangerous-site warnings**; and **cross-site trackers no list knows**, caught by the identifiers they collect |
-| **Android** | Local `VpnService` DNS sinkhole with **CNAME uncloaking**; opt-in full tunnel with **TLS SNI inspection** | Ad, tracker and **phishing/malware** domains in every app, including disguised trackers; with the full tunnel, also apps that bypass system DNS |
+| **Android** | A **web browser with its own rule engine**. For every other app, an optional `VpnService` DNS sinkhole with **CNAME uncloaking** and an opt-in full tunnel with **TLS SNI inspection** | In the browser: ad and tracker requests, ad slots, pop-unders and click layers, ad-blocker walls, click IDs and dangerous sites. In other apps: ad, tracker and **phishing/malware** domains, including disguised trackers; with the full tunnel, also apps that bypass system DNS |
+| **Windows / Linux** | Electron (Chromium) browser that applies the extension's rulesets, CSS and scriptlets | What the extension blocks, plus cloaked trackers uncloaked live; per-site shields |
 | **iOS / Safari** | Four Safari content-blocker extensions (WebKit rule lists) | Network requests and element hiding in Safari |
 
 <p align="center">
@@ -40,6 +41,7 @@ NullRoute compiles the community-maintained lists that power uBlock Origin and A
   - [Compile pipeline](#compile-pipeline)
   - [Chrome: what happens to a request](#chrome-what-happens-to-a-request)
   - [Chrome: per-site settings resolution](#chrome-per-site-settings-resolution)
+  - [Android browser: what happens to a page](#android-browser-what-happens-to-a-page)
   - [Android: life of a DNS query](#android-life-of-a-dns-query)
   - [Private reputation lookups](#private-reputation-lookups)
   - [Android: full-tunnel SNI inspection](#android-full-tunnel-sni-inspection)
@@ -61,10 +63,10 @@ NullRoute compiles the community-maintained lists that power uBlock Origin and A
 ## Architecture
 
 <p align="center">
-  <img src="docs/architecture.svg" alt="NullRoute architecture: filter lists and threat feeds feed a Python compiler, which emits Chrome DNR rulesets, cosmetic CSS, scriptlets, Safari JSON, a DNS blocklist and a hash-prefix reputation set. These are bundled into the Chrome extension, the Android VpnService and the iOS content blockers. GitHub Actions recompiles daily; the apps download verified updates, and fetch reputation shards only on a local prefix hit." width="100%">
+  <img src="docs/architecture.svg" alt="NullRoute architecture: filter lists and threat feeds feed a Python compiler, which emits Chrome DNR rulesets, cosmetic CSS, scriptlets, Safari JSON, a rule pack for the Android browser, a DNS blocklist and a hash-prefix reputation set. These are bundled into the Chrome extension, the desktop browser, the Android app and the iOS content blockers. GitHub Actions recompiles daily; the apps download verified updates, and fetch reputation shards only on a local prefix hit." width="100%">
 </p>
 
-The system has one build-time half and three run-time halves. The **compiler** is the only place that understands filter syntax. Each platform receives rules already in its engine's native format, so nothing on a device parses a filter list, and every list update is verified against a SHA-256 manifest before use.
+One build-time part feeds four run-time parts. The **compiler** is the only place that understands filter syntax. Each platform receives rules already in its engine's native format, so nothing on a device parses a filter list, and every list update is verified against a SHA-256 manifest before use.
 
 ### Compile pipeline
 
@@ -87,18 +89,19 @@ flowchart LR
   V -->|"CSS selectors in Chromium"| V
   V -->|"WebKit regex dialect"| V
   V -->|"canary domains, rule budget"| V
-  V --> T1["chrome/<br/>6 DNR rulesets, 14,026 rules"]
-  V --> T2["cosmetic/<br/>31k selectors"]
-  V --> T3["scriptlets/<br/>2,731 rules"]
+  V --> T1["chrome/<br/>6 DNR rulesets, 15,623 rules"]
+  V --> T2["cosmetic/<br/>33k selectors"]
+  V --> T3["scriptlets/<br/>4,862 rules"]
   V --> T4["params/<br/>click-ID stripping"]
   V --> T5["safari/<br/>4 WebKit JSON lists"]
-  V --> T6["dns/<br/>124k domains + DGA model"]
+  V --> T6["dns/<br/>141k domains + DGA model"]
+  V --> T8["web/<br/>indexed rule pack for<br/>the Android browser"]
   TF --> G["Drop canaries and<br/>exact top-10k sites"]
-  G --> T7["rep/<br/>3.4 MB prefix set + 4,096 shards"]
-  T1 & T2 & T3 & T4 & T5 & T6 & T7 --> R["report.json<br/>counts, skips, SHA-256"]
+  G --> T7["rep/<br/>2.0 MB prefix set + 4,096 shards"]
+  T1 & T2 & T3 & T4 & T5 & T6 & T7 & T8 --> R["report.json<br/>counts, skips, SHA-256"]
 ```
 
-Each source list is marked with the platforms that can use it. AdGuard's 300k cloaked-subdomain list, for example, goes only to Chrome: it's over Safari's cap, and Android uncloaks live instead. Filters that a target can't reproduce faithfully (such as regex and method conditions on Safari, `$redirect`, `$csp`, or procedural cosmetics) are **skipped and counted**, never approximated, so a compiled rule never blocks more than its source filter intended.
+Each source list is marked with the platforms that can use it. AdGuard's 298k cloaked-subdomain list, for example, goes only to Chrome: it's over Safari's cap, and Android uncloaks live instead. Filters that a target can't reproduce faithfully (such as regex and method conditions on Safari, `$redirect`, `$csp`, or procedural cosmetics) are **skipped and counted**, never approximated, so a compiled rule never blocks more than its source filter intended.
 
 ### Chrome: what happens to a request
 
@@ -141,6 +144,27 @@ flowchart LR
 
 Unknown stored values fall back to the global default, and the options page lists every override with a one-click reset.
 
+### Android browser: what happens to a page
+
+```mermaid
+flowchart TD
+  TAP["Link tapped or address typed"] --> CL["Strip click IDs,<br/>http becomes https"]
+  CL --> TH{"On the phishing<br/>prefix set?"}
+  TH -->|"yes, confirmed by one shard"| WARN["Warning page"]
+  TH -->|no| WV["WebView loads the page"]
+  WV --> DS["Before the page's own code:<br/>scriptlets, hiding rules,<br/>fingerprint noise"]
+  WV --> RQ["Every request it makes"]
+  RQ --> E{"Rule engine<br/>FilterPack"}
+  E -->|allowed| NET["Network"]
+  E -->|blocked| EM["Empty answer, or a harmless<br/>stand-in for scripts sites probe for"]
+  WV --> W["window.open, or the page<br/>sends itself elsewhere"]
+  W --> J{"Where to?"}
+  J -->|"where the tapped link said, the same<br/>site, a sign-in or payment provider"| TAB["Opens"]
+  J -->|"an ad host or anywhere<br/>nobody asked for"| CNT["Stopped and counted,<br/>one tap opens it anyway"]
+```
+
+The compiler does the parsing, so the phone doesn't: `web/engine.bin` holds the filters already indexed by the rarest piece of text in each one, the idea uBlock Origin and Brave's engine use. The app copies it into flat arrays, and a request is compared with a handful of filters instead of 25,000. A blocked request gets an empty answer of the right type rather than an error, because errors are what ad-blocker detectors look for.
+
 ### Android: life of a DNS query
 
 ```mermaid
@@ -173,16 +197,16 @@ Every decision is recorded in an in-memory log with the requesting app (`Connect
 
 ### Private reputation lookups
 
-Threat feeds are too large to ship as a blocklist (2.2 million domains) and change within hours. NullRoute compiles them into the two-tier structure Google Safe Browsing's Update API uses:
+Threat feeds are too large to ship as a blocklist (1.2 million domains) and change within hours. NullRoute compiles them into the two-tier structure Google Safe Browsing's Update API uses:
 
 ```mermaid
 sequenceDiagram
   participant B as Browser / app
-  participant L as Local prefix set (3.4 MB)
+  participant L as Local prefix set (2.0 MB)
   participant S as lists branch (shards)
   B->>B: SHA-256 of host and each parent (a.b.evil.com, b.evil.com, evil.com)
   B->>L: first 32 bits in the set?
-  alt no hit (all but ~1 in 700 clean sites)
+  alt no hit (all but ~1 in 1,300 clean sites)
     L-->>B: clean, nothing leaves the device
   else hit
     B->>S: GET rep/shards/XYZ.bin (first 12 bits only: 1 of 4,096 buckets)
@@ -191,11 +215,11 @@ sequenceDiagram
   end
 ```
 
-- **What the server learns:** only that some name hashed into one of 4,096 buckets, and only when its 32-bit prefix already matched a listed domain. A typical bucket holds ~540 listed domains and an unbounded number of clean ones.
+- **What the server learns:** only that some name hashed into one of 4,096 buckets, and only when its 32-bit prefix already matched a listed domain. A typical bucket holds ~300 listed domains and an unbounded number of clean ones.
 - **Stale data still answers correctly.** Shards are always fetched fresh, so a device with yesterday's prefix set still gets today's answer: a domain since removed from the feeds misses in the shard and is allowed.
 - **Integrity:** the prefix set is verified against `report.json` like every list. Shards are checked structurally (whole 8-byte entries, strictly sorted, every entry in the requested bucket), because pinning them to a hash manifest from the same origin adds no security and would break whenever the lists move on.
 - **Failure is open:** an unreachable or malformed shard allows the site and marks the lookup as unverified, rather than stranding the user.
-- **Guards:** canary domains (and anything that would cover them) and exact top-10k sites are dropped from the feeds at build time: 109 such entries, including `bit.ly` and `pastebin.com`.
+- **Guards:** canary domains (and anything that would cover them) and exact top-10k sites are dropped from the feeds at build time: 71 such entries, including `bit.ly` and `pastebin.com`.
 
 ### Android: full-tunnel SNI inspection
 
@@ -270,20 +294,21 @@ A failed test in CI stops the publish, so a list update that would block an esse
 
 - **Parses Adblock Plus syntax**: `||domain^`, anchors, wildcards, `$third-party`, `$domain=`, `$denyallow`, `$important`, `$match-case`, `@@` exceptions, `$document`/`$elemhide`/`$generichide`, and `##` / `#@#` cosmetic filters.
 - **Parses uBlock Origin extensions**: `##+js(...)` scriptlets with aliases, escaped arguments, per-site exceptions and `#@#+js()` disables, plus `$removeparam` for link-tracking stripping.
-- **Folds domain filters.** Every `||domain^` filter sharing the same options merges into one DNR rule with a `requestDomains` list. About 480,000 network filters and domain entries become **14,026 Chrome rules**, so all six rulesets fit inside Chrome's guaranteed 30,000-rule static budget. The 300,065-line CNAME-cloaking list alone folds into 161 rules.
+- **Folds domain filters.** Every `||domain^` filter sharing the same options merges into one DNR rule with a `requestDomains` list. About 507,000 network filters and domain entries become **15,623 Chrome rules**, so all six rulesets fit inside Chrome's guaranteed 30,000-rule static budget. The 298,178-line CNAME-cloaking list alone folds into 135 rules.
 - **Validates every CSS selector in Chromium** (`CSSStyleSheet.insertRule` via Playwright). One invalid selector in a grouped `a, b, c {}` rule silently disables the whole group, and on Safari it breaks the entire content blocker.
 - **Translates ABP patterns to WebKit's regex dialect**, which has no `|` alternation and no `{n,m}`. A validator mirrors WebKit's URL-filter parser.
 - **Exports only exact domain filters to DNS**: `||domain^` with no options, plus hosts entries. A filter like `||cdn.site.com^$third-party` is excluded, because a resolver can't know whether a lookup is third-party.
-- **Builds the reputation data** (`reputation.py`): SHA-256 prefixes Golomb-Rice coded at 12.4 bits each, plus 4,096 shards; includes a reference client used by the tests.
+- **Builds the Android browser's rule pack** (`targets/engine.py`): request filters, hiding rules and page fixes in one indexed binary file, plus the DNS blocklist as ready-sorted hashes, so neither is parsed on the phone.
+- **Builds the reputation data** (`reputation.py`): SHA-256 prefixes Golomb-Rice coded at 13.3 bits each, plus 4,096 shards; includes a reference client used by the tests.
 - **Trains and evaluates the DGA model** (`dga.py`) and **evaluates a tracker classifier** (`trackers.py`, see [research](#could-a-classifier-find-unlisted-trackers)).
 - **Writes `report.json`** with per-list counts, skip reasons and the SHA-256 of every list file.
 
 ### 2. Chrome extension — `extension/` (Manifest V3)
 
 - **Network blocking** with Chrome's native `declarativeNetRequest` engine: six static rulesets (ads, uBlock, privacy, CNAME, hosts, link tracking), each toggleable from the options page.
-- **Generic element hiding**: a static stylesheet registered as a content script at `document_start`, so ad slots never flash on screen. The 651 sites with exceptions get a filtered copy instead.
+- **Generic element hiding**: a static stylesheet registered as a content script at `document_start`, so ad slots never flash on screen. The 1,079 sites with exceptions get a filtered copy instead.
 - **Site-specific element hiding** injected per navigation with `scripting.insertCSS({origin: 'USER'})`, which pages can't detect or override.
-- **Scriptlets in the page's MAIN world** at `document_start`, before any page script runs: `abort-on-property-read`/`-write`, `abort-current-script`, `set-constant`, `json-prune`, `addEventListener-defuser`, `no-setTimeout-if`/`no-setInterval-if` and `no-window-open-if`, covering 2,731 rules on 2,077 sites. They follow uBlock Origin's semantics; list arguments are only ever used as property paths and patterns, never evaluated as code.
+- **Scriptlets in the page's MAIN world** at `document_start`, before any page script runs: `abort-on-property-read`/`-write`, `abort-current-script`, `set-constant`, `json-prune`, `addEventListener-defuser`, `no-setTimeout-if`/`no-setInterval-if` and `no-window-open-if`, and 25 more, covering 4,862 rules on 3,131 sites. The common ones are NullRoute's own implementations; the rest are uBlock Origin's (GPL-3.0), bundled by `scripts/vendor-ubo.mjs`. List arguments are only ever used as property paths and patterns, never evaluated as code.
 - **Link-tracking removal.** 33 per-user click identifiers (`gclid`, `fbclid`, `msclkid`, `ttclid`, …) are stripped with DNR `queryTransform` before the request leaves the browser. `utm_*` tags are kept on purpose: they identify a campaign, not a person.
 - **CNAME-cloaked trackers.** Chrome gives extensions no DNS API, so AdGuard's pre-resolved list of cloaked first-party subdomains is compiled into rules.
 - **Dangerous-site warnings.** `webNavigation.onBeforeNavigate` checks each top-level host against the local prefix set (bundled, then refreshed daily into the Cache API after SHA-256 verification). A hit swaps in an interstitial that confirms with one shard and either continues or shows the warning, with "Back to safety" and a session-scoped "continue anyway".
@@ -304,25 +329,44 @@ A failed test in CI stops the publish, so a list update that would block an esse
 
 ### 3. Android app — `android/` (Kotlin + Jetpack Compose)
 
-- **Split-tunnel DNS sinkhole.** By default the VPN routes only two virtual addresses (one IPv4, one IPv6 DNS server). All other traffic uses the normal network at full speed, so battery cost is negligible.
+A web browser first, and protection for the rest of the phone when you want it.
+
+**The browser**
+
+- **Its own rule engine** (`FilterPack` in `android/core`). Every request a page makes is checked against the same lists the extension uses, with their conditions: request type, third party, `$domain`, `$denyallow`, `$method`, `$popup`, exceptions and `$important`. It also covers service workers.
+- **Blocked without looking blocked.** Stopped requests get an empty answer, and the ad loaders that sites and players probe for (AdSense, Google Publisher Tag, the IMA video SDK, Prebid and others) get a stand-in that does nothing. Walls that still ask you to turn off your ad blocker are recognised by what they say and removed.
+- **Page fixes come first.** A document-start script runs the site's scriptlets and hides ad slots before the page's own code. It asks only for the generic hiding rules whose class or id is really on the page, and it talks to the app over a bridge with a random name that is gone before the page can look for it.
+- **Pop-unders, click layers and redirects.** A new window opens only if it goes where the tapped link said, stays on the site, or belongs to a sign-in or payment provider. A page can't send its own tab to an advertiser either. What was stopped is counted, with one tap to open it anyway.
+- **Connections.** HTTPS first, with a question before falling back to HTTP; click IDs stripped from addresses; third-party cookies off; Global Privacy Control; fingerprint noise; dangerous sites checked on the phone (see [private reputation lookups](#private-reputation-lookups)). A bad certificate stops the page, while one deep inside a page costs only that part.
+- **What a browser is expected to do.** Address bar at the bottom that steps aside while you read, tab grid with previews and undo, private tabs in a throwaway profile, completion from history and bookmarks, find in page, downloads, desktop site, full-screen video, links from other apps, use as the default browser, and tabs that survive a restart.
+- **Per-site shields** behind the null sign in the address bar: what was stopped on this page, and a switch for a site that misbehaves.
+
+**Every other app**
+
+- **Split-tunnel DNS sinkhole.** The VPN routes only two virtual addresses (one IPv4, one IPv6 DNS server). All other traffic uses the normal network at full speed, so battery cost is negligible.
 - **CNAME uncloaking.** Every allowed answer is inspected; if any alias in the chain points at a tracker, the app gets a sinkhole answer instead. `metrics.shop.com` → `shop.eulerian.net` is blocked even though `metrics.shop.com` is on no list. The compression-aware parser has a hop limit, so a malicious pointer loop can't hang the resolver.
 - **Phishing and malware protection** (on by default). Names no list or user rule has decided are checked against the reputation prefix set in memory; a hit fetches one shard *in parallel* with the upstream query, so clean names pay nothing and even hits add almost no latency.
 - **Opt-in full tunnel with SNI inspection** (`FlowRelay`). A userspace TCP stack (in-order delivery, flow control against the app's window, go-back-N retransmission, orderly close) re-originates every connection from a protected socket and refuses ones whose TLS SNI or HTTP Host is blocked. DNS to any address is filtered; QUIC is dropped.
 - **Unlisted machine-generated domains.** A character-bigram model marks suspicious lookups in Activity. Blocking them is opt-in (see [Zero-day domains](#zero-day-domains-entropy-vs-a-bigram-model)).
 - **Firefox DoH canary.** `use-application-dns.net` gets NXDOMAIN, which tells Firefox to keep using system DNS so its lookups stay filtered.
 - **Sinkhole answers.** Blocked names get `0.0.0.0` / `::` immediately; HTTPS and SVCB records get NODATA. Replies are matched by transaction ID, so spoofed answers are dropped; if one resolver fails the next is tried.
-- **Pure-Kotlin engine** (`android/core`): IPv4/IPv6/UDP/TCP parsing, RFC 1071 checksums, DNS encoding, suffix matching, the DGA detector, the reputation client, the TLS SNI parser and the TCP relay, with **no Android dependencies**, so it's unit-tested on the JVM with real sockets.
-- **Per-app attribution**, excluded apps (for banking apps that break), a choice of resolver (network default, Cloudflare, Quad9, Google), a Quick Settings tile, Always-on VPN support and restore after reboot.
-- **Verified list updates** daily on Wi-Fi, with SHA-256 checks against `report.json` and an atomic swap that keeps the tunnel up.
-- **Private DNS detection.** Warns when Android's Private DNS is in strict mode, which would silently bypass any DNS filter.
 - **Avoiding ad-blocker detection.** Sites and video players (JW Player error 232011) check whether their ad *loader* arrived. By default the app lets exactly 7 loader hostnames resolve (`compiler/data/antiadblock-compat.txt`) while the servers that deliver ads, all trackers and Google's "turn off your ad blocker" prompt stay blocked; or only for apps you choose, or never.
-- **NullRoute Browser** (Browse tab). A WebView where NullRoute sees full URLs, so it does what DNS can't: serves original stand-in scripts for AdSense, Google Publisher Tag and the IMA video-ad SDK (players get "no ads" and play the content), applies generic element hiding, removes ad-blocker walls by their message rather than their randomised names, and blocks pop-up windows and `intent:` redirects.
+- **Per-app attribution**, excluded apps (for banking apps that break), a choice of resolver (network default, Cloudflare, Quad9, Google), a Quick Settings tile, a home screen widget, Always-on VPN support and restore after reboot. The app warns when Android's Private DNS is in strict mode, which would silently bypass any DNS filter.
+
+**Both**
+
+- **Pure-Kotlin engine** (`android/core`): the rule engine, IPv4/IPv6/UDP/TCP parsing, DNS encoding, the domain set, the DGA detector, the reputation client, the TLS SNI parser and the TCP relay, with **no Android dependencies**, so it's unit-tested on the JVM with real sockets.
+- **Verified list updates** daily on Wi-Fi, with SHA-256 checks against `report.json` and an atomic swap that keeps the tunnel up and open pages working.
 
 ### 4. iOS app — `ios/` (SwiftUI)
 
-- **Four Safari content blockers**, each under WebKit's 150,000-rule cap: Ads 92,621 · Trackers 103,588 · Bad hosts 41,530 · Element hiding 7,826.
+- **Four Safari content blockers**, each under WebKit's 150,000-rule cap: Ads 110,484 · Trackers 104,782 · Bad hosts 49,425 · Element hiding 8,046.
 - **Host app** shows which blockers are enabled, manages allowed sites and installs verified list updates through a shared App Group. Allowed sites are applied by appending one `ignore-previous-rules` rule to each list through byte-splicing, so the 20 MB lists are never parsed on the device.
 - Reputation lookups and SNI inspection don't apply: Safari content blockers are declarative and can't make network requests, and inspecting connections would need a Network Extension packet tunnel.
+
+### 5. Desktop browser — `browser/` (Electron)
+
+Chromium with tabs, searchable history and per-site shields, blocking with the extension's own rulesets, CSS and scriptlets. It uncloaks CNAME trackers through the system resolver, strips click IDs, limits a page to one new tab per click, updates its lists twice a day from the `lists` branch after checking SHA-256, and packages as a Windows installer, a portable `.exe`, an AppImage and a `.deb`. Details and limits are in [`browser/README.md`](browser/README.md).
 
 ---
 
@@ -330,31 +374,36 @@ A failed test in CI stops the publish, so a list update that would block an esse
 
 | | |
 |---|---|
-| Source lines parsed | ~529,000 filter lines + ~2.46M threat-feed lines |
-| Chrome DNR rules (6 rulesets) | **14,026** (budget: 30,000 guaranteed) |
-| CNAME-cloaked subdomains | 300,065 lines folded into **161** rules |
-| Scriptlets | 2,731 rules on 2,077 sites |
-| Cosmetic selectors | 13,677 generic + 17,524 site-specific |
-| DNS blocklist | 124,277 domains after subdomain minimisation, plus 98 CNAME targets |
-| Safari rule lists | 92,621 · 103,588 · 41,530 · 7,826 (cap: 150,000 each) |
-| Reputation | 2,218,977 domains → **3.4 MB** prefix set (12.4 bits each) + 4,096 shards of ~540 entries |
-| Reputation privacy | ~1 in 700 clean names cause a shard request (5.2 × 10⁻⁴ per hashed name); the rest never leave the device |
-| Android matcher | ~13 MB heap, **~230 ns per lookup** (JVM benchmark) |
+| Source lines parsed | ~558,000 filter lines + ~1.26M threat-feed lines |
+| Chrome DNR rules (6 rulesets) | **15,623** (budget: 30,000 guaranteed) |
+| CNAME-cloaked subdomains | 298,178 lines folded into **135** rules |
+| Scriptlets | 4,862 rules on 3,131 sites |
+| Cosmetic selectors | 13,673 generic + 19,195 site-specific |
+| DNS blocklist | 141,489 domains after subdomain minimisation, plus 99 CNAME targets |
+| Safari rule lists | 110,484 · 104,782 · 49,425 · 8,046 (cap: 150,000 each) |
+| Reputation | 1,214,828 domains → **2.0 MB** prefix set (13.3 bits each) + 4,096 shards of ~300 entries |
+| Reputation privacy | ~1 in 1,300 clean names cause a shard request (2.8 × 10⁻⁴ per hashed name); the rest never leave the device |
+| Android browser rules | 25,193 request filters, 25,138 hiding selectors and fixes for 3,140 sites in one **2.3 MB** file; **~13 µs per request** (JVM benchmark) |
+| Android browser reach | **100,297** of the 227,054 requests in Brave's [benchmark set](https://github.com/brave/adblock-rust) stopped, against 57,490 with host names alone; same verdict as [Ghostery's engine](https://github.com/ghostery/adblocker) on 98.5% |
+| Android domain set | **1.1 MB** heap for 141,489 names, ~450 ns per lookup (JVM benchmark) |
 | DGA detector | 35.3% of DGA domains blocked at 0.14% false positives |
-| Full compile | ~45 s (including the threat feeds) |
+| Full compile | ~30 s, including the threat feeds, once the sources are downloaded |
 
-Figures are from the build on 1 November 2026; the lists change daily.
+Figures are from the build on 26 December 2026; the lists change daily.
 
 ## Testing
 
 | Suite | Tests | What it proves |
 |---|---|---|
-| `compiler/tests` | 73 | ABP parsing edge cases, rule folding, Safari regex semantics checked against real URLs, WebKit dialect validation, canary domains, Chrome budget, `report.json` hashes, DGA model; reputation: Rice coding round trips, feed guards, a reference client that finds real phishing entries and their subdomains, prefix collisions cleared by the shard, and that no canary is listed |
-| `extension/tests/*.test.mjs` | 16 (Node) | Per-site settings model and DNR rule generation; the JS reputation client against the shipped data (clean sites almost never contact the server, broken shards fail open); cross-site detector: identifier shapes, benign values skipped, flags only on two different sites, and persisted state holds only salted hashes |
-| `extension/tests/test_e2e.py` | 23 (Chromium) | Loads the real extension, maps every hostname to local HTTP and HTTPS servers with `--host-resolver-rules`, and checks **which requests actually left the browser**: every list, CNAME-cloaked subdomains, click-ID stripping, uBlock scriptlets running before page scripts, cosmetic hiding, allowlisting, custom filters, pause, per-list toggles, the element picker, Chrome's `isRegexSupported` on every regex rule, and all per-site controls. **Reputation**: a tampered update is refused, a listed site gets the warning, the only server request is a 12-bit bucket, "continue" works, a prefix collision is cleared and loads, a clean site makes no request. **Cross-site**: a pixel receiving one ID from two sites is flagged but not blocked until opted in, a third party with per-site IDs is never flagged |
-| `android/core` | 53 (JUnit) | Packets from **scapy** and **dnslib** parse correctly; CNAME uncloaking and pointer loops; **real UDP forwarding** with spoofed-ID rejection and failover; the DGA detector reproduces Python's scores; the Kotlin reputation client decodes the shipped prefix set, finds real feed entries, sinkholes a phishing domain end to end while a clean name resolves, and fails open on truncated or wrong-bucket shards; the SNI parser reads **real ClientHellos from the JDK's TLS stack** at every split point and across two records; the TCP relay carries a 300 KB response through real sockets with flow control, resets a blocked SNI before the server sees a byte, blocks by HTTP Host, retransmits a missed segment, resets refused and unknown connections, relays UDP and drops QUIC; hard-coded resolvers are filtered only in full-tunnel mode |
+| `compiler/tests` | 85 | ABP parsing edge cases, rule folding, the Android rule pack and host set, Safari regex semantics checked against real URLs, WebKit dialect validation, canary domains, Chrome budget, `report.json` hashes, DGA model; reputation: Rice coding round trips, feed guards, a reference client that finds real phishing entries and their subdomains, prefix collisions cleared by the shard, and that no canary is listed |
+| `extension/tests/*.test.mjs`, `android/web-tests/*.mjs` | 24 (Node) | Per-site settings model and DNR rule generation; scriptlets; the stand-ins for ad loaders and the ad-wall remover; the JS reputation client against the shipped data (clean sites almost never contact the server, broken shards fail open); cross-site detector: identifier shapes, benign values skipped, flags only on two different sites, and persisted state holds only salted hashes |
+| `extension/tests/test_e2e.py` | 25 (Chromium) | Loads the real extension, maps every hostname to local HTTP and HTTPS servers with `--host-resolver-rules`, and checks **which requests actually left the browser**: every list, CNAME-cloaked subdomains, click-ID stripping, uBlock scriptlets running before page scripts, cosmetic hiding, allowlisting, custom filters, pause, per-list toggles, the element picker, Chrome's `isRegexSupported` on every regex rule, and all per-site controls. **Reputation**: a tampered update is refused, a listed site gets the warning, the only server request is a 12-bit bucket, "continue" works, a prefix collision is cleared and loads, a clean site makes no request. **Cross-site**: a pixel receiving one ID from two sites is flagged but not blocked until opted in, a third party with per-site IDs is never flagged |
+| `android/core` | 75 (JUnit) | The rule engine gives the same answers as the Python compiler's reference on a shared sample pack: types, third parties, exceptions, pop-ups, stand-ins, hiding rules; damaged packs are refused. Packets from **scapy** and **dnslib** parse correctly; CNAME uncloaking and pointer loops; **real UDP forwarding** with spoofed-ID rejection and failover; the DGA detector reproduces Python's scores; the Kotlin reputation client decodes the shipped prefix set, finds real feed entries, sinkholes a phishing domain end to end while a clean name resolves, and fails open on truncated or wrong-bucket shards; the SNI parser reads **real ClientHellos from the JDK's TLS stack** at every split point and across two records; the TCP relay carries a 300 KB response through real sockets with flow control, resets a blocked SNI before the server sees a byte, blocks by HTTP Host, retransmits a missed segment, resets refused and unknown connections, relays UDP and drops QUIC; hard-coded resolvers are filtered only in full-tunnel mode |
+| `android/web-tests/test_page.py` | 12 (Chromium) | The Android browser's page script in a real page: it runs before the page, leaves nothing the page can find, hides slots as they appear, defuses redirects and click layers |
+| `android/e2e` | 29 on Android 15 and 29 on Android 17 (emulator) | The whole app against a hostile local web with ad hosts, trackers, bad certificates and an ad-blocker wall: **which requests reached the ad servers** (none), pop-unders, click layers and forced redirects, sign-in windows, certificate errors, HTTP-only sites, typing and completion, tabs, previews, undo, private tabs, downloads, find, rotation, dark mode, tabs surviving a kill, the VPN blocking a tracker for another app, and the shrunk release build |
+| `browser/tests` | 73 (Node + Electron) | Rule matching as Chrome does it, click-ID stripping, CNAME uncloaking, list updates that refuse damaged files, per-site shields, settings, LAN sync; in the real browser: blocking, hiding, scriptlets, pop-up limits, downloads, crash and error pages |
 
-CI (`.github/workflows/ci.yml`) runs all of these, and also builds the Android APK with lint and the iOS app for the simulator.
+`ci.yml` runs everything but the emulator suite on every pull request, and also builds the Android APK with lint and the iOS app. `android-emulator.yml` runs the app on Android 15 (an old WebView) and Android 17 (a current one).
 
 ---
 
@@ -374,7 +423,7 @@ Design decisions trace back to the measurement and systems literature on ad bloc
 | MV3 rule budgets are the central constraint (30k guaranteed static, 1,000 regex, 2 KB per regex) [P1]. | Domain folding, a build-time budget check, and an e2e test that runs Chrome's `isRegexSupported` on every regex rule. |
 | Breakage makes users turn blockers off entirely [R7]. | One-tap per-site allowlist, per-list toggles, a per-lookup "Always allow" on Android, and every new detector (DGA, cross-site) flags by default and blocks only when opted in. |
 | Per-call random canvas noise is itself a fingerprint [R8]. | Farbling is deterministic per page seed and content, modelled on Brave's approach [P10]. |
-| Reputation lookups can be private: hashed prefixes locally, full hashes only on a hit [P12]. | The same two-tier design for 2.2M threat-feed domains, with shards keyed by 12 bits. |
+| Reputation lookups can be private: hashed prefixes locally, full hashes only on a hit [P12]. | The same two-tier design for 1.2M threat-feed domains, with shards keyed by 12 bits. |
 
 One claim was checked rather than copied. A survey cited a 50,000-rule cap per Safari content blocker; that figure predates Safari 15. The current limit is 150,000 [P9], which the iOS blockers are sized for.
 
@@ -391,7 +440,7 @@ One claim was checked rather than copied. A survey cited a 50,000-rule cap per S
 | Global settings | Options page "Defaults for every site", with a list of site overrides |
 | Upgrade connections to HTTPS | **Left to Chrome.** Chrome upgrades navigations natively *with* HTTP fallback [P5]; a DNR `upgradeScheme` rule has no fallback and would break HTTP-only sites. |
 
-On mobile, the Android app's per-app exclusions play the role of per-site overrides (DNS has no notion of the page you're on). Safari already blocks cross-site cookies by default, and its content blockers can't run scripts, so the remaining controls don't apply there.
+NullRoute's own browsers, on Android and on the desktop, have the per-site switches too. For other Android apps, per-app exclusions play that role (DNS has no notion of the page you're on). Safari already blocks cross-site cookies by default, and its content blockers can't run scripts, so the remaining controls don't apply there.
 
 ### Zero-day domains: entropy vs a bigram model
 
@@ -410,7 +459,7 @@ On Android, suspicious names are **marked in Activity by default and never block
 
 The proposal's other real-time ideas, each built in a form that keeps NullRoute's privacy model:
 
-- **Cloud reputation lookups** → [private reputation lookups](#private-reputation-lookups): nothing leaves the device for ~699 of 700 clean sites, and a hit reveals only a 12-bit bucket.
+- **Cloud reputation lookups** → [private reputation lookups](#private-reputation-lookups): nothing leaves the device for all but ~1 in 1,300 clean sites, and a hit reveals only a 12-bit bucket.
 - **TLS SNI inspection** → [opt-in full tunnel](#android-full-tunnel-sni-inspection). It costs battery and throughput, so DNS-only stays the default; with ECH the SNI is the provider's public name, which the parser reports.
 - **On-device classifiers** → evaluated first, below.
 
@@ -430,6 +479,7 @@ A random split looks good, but it's leakage: the model memorises which companies
 ### Deliberately not applied
 
 - **YouTube video ads.** The browser applies the current upstream player-response and method-specific stream rules. YouTube can change its ad delivery, and some ads share the same stream path as the video, so blocking can still be incomplete or affect playback.
+- **Hiding which browser this is, on Android.** WebView adds `X-Requested-With: <app name>` to every request. Google withdrew the switch for it ([androidx.webkit 1.15](https://developer.android.com/jetpack/androidx/releases/webkit)), and replacing the header by hand makes browsers ask for CORS permission first, which breaks fonts and APIs on ordinary sites. The app says so in its privacy notice.
 - **Differential list updates.** CI rebuilds daily and the apps download only when the version changes. Diff patches would cut bandwidth but aren't needed at this size.
 
 ---
@@ -445,11 +495,11 @@ make test         # compiler tests + Chrome unit and e2e tests
 
 **Chrome:** run `make extension`, open `chrome://extensions`, enable Developer mode, click **Load unpacked** and choose `extension/`.
 
-**Android:** run `make lists`, then open `android/` in Android Studio or run `./gradlew :app:assembleDebug`. Install the APK, tap **Turn on** and accept the VPN prompt. For protection that survives reboots, enable Always-on VPN for NullRoute in Settings › Network & internet › VPN. "Inspect all connections" is under Settings › Advanced.
+**Android:** run `make lists`, then open `android/` in Android Studio or run `./gradlew :app:assembleDebug`. Install the APK and browse. To protect other apps as well, open the menu, tap **Protect other apps**, switch it on and accept the VPN prompt; "Inspect all connections" is on the same page. For protection that survives reboots, also enable Always-on VPN for NullRoute in Settings › Network & internet › VPN.
 
 **iOS:** run `make lists && brew install xcodegen && make ios`, open `ios/NullRoute.xcodeproj`, set your team and run. Then enable the four NullRoute blockers in Settings › Apps › Safari › Extensions.
 
-**Desktop browser (early preview):** `cd browser && npm ci && npm start`. NullRoute Browser is an Electron (Chromium) shell with tabs, an address bar that searches DuckDuckGo, back/forward/reload, and searchable history kept in the local profile. Network blocking with NullRoute's compiled lists works (run `make lists` first) and a toolbar badge counts blocked requests per page; cosmetic filtering, scriptlets and per-site shields come next. See `browser/README.md` and `AUTOPILOT.md` for the roadmap. Tests: `cd browser && xvfb-run -a npm test` on Linux (`npm test` elsewhere).
+**Desktop browser:** run `make lists`, then `cd browser && npm ci && npm start`. `npm run package:win` or `package:linux` builds installers. Tests: `xvfb-run -a npm test` on Linux, `npm test` elsewhere.
 
 ## Repository layout
 
@@ -463,7 +513,7 @@ nullroute/
 │   │   ├── reputation.py      hash-prefix set, shards, Rice coding, reference client
 │   │   ├── dga.py             bigram model: train / evaluate / export
 │   │   ├── trackers.py        tracker-classifier evaluation (Tracker Radar)
-│   │   └── targets/           chrome · cosmetic · scriptlets · params · safari · dns
+│   │   └── targets/           chrome · cosmetic · scriptlets · params · safari · dns · engine
 │   ├── data/                  canaries, DGA model
 │   ├── sources.json           list + feed URLs and per-platform targets
 │   └── tests/
@@ -475,11 +525,13 @@ nullroute/
 │   ├── src/shields/farble.js  canvas / audio farbling
 │   └── tests/                 Node unit + Chromium e2e
 ├── android/
-│   ├── core/                  pure-Kotlin packets, DNS, matcher, DGA, reputation, SNI, TCP relay
-│   └── app/                   VpnService, Compose UI, list updates
+│   ├── core/                  pure Kotlin: rule engine, packets, DNS, DGA, reputation, SNI, TCP relay
+│   ├── app/                   the browser, VpnService, Compose UI, list updates
+│   ├── web-tests/             the browser's page script, tested in Chromium
+│   └── e2e/                   the whole app on an emulator, against a hostile local web
 ├── ios/                       XcodeGen project, SwiftUI app, 4 content blockers
-├── browser/                   Electron desktop browser (tabs, address bar, history, network blocking)
-├── .github/workflows/         ci · lists (daily) · release
+├── browser/                   Electron desktop browser for Windows and Linux
+├── .github/workflows/         ci · lists (daily) · emulator · desktop packages · release
 └── docs/                      architecture.svg, screenshots, classifier results
 ```
 
@@ -492,10 +544,11 @@ nullroute/
 ## Privacy
 
 - The Chrome extension never decides blocking from request URLs; Chrome's engine evaluates the rules. The cross-site detector reads third-party query strings in memory and keeps only salted hashes, in session storage that Chrome clears on exit.
-- Reputation checks happen on the device. A request leaves only on a local prefix hit (about 1 in 700 clean sites), and it names one of 4,096 hash buckets, never the site.
-- On Android, the query log lives only in memory, is cleared each session and is never written to disk. Only blocked-request counts are stored. Full-tunnel mode inspects only the first bytes of each connection (the ClientHello or HTTP headers) and forwards everything else untouched; it never decrypts TLS.
+- Reputation checks happen on the device. A request leaves only on a local prefix hit (about 1 in 1,300 clean sites), and it names one of 4,096 hash buckets, never the site.
+- On Android, the log of what other apps look up lives only in memory and is never written to disk; only counts are stored. Full-tunnel mode inspects only the first bytes of each connection (the ClientHello or HTTP headers) and forwards everything else untouched; it never decrypts TLS.
+- The Android and desktop browsers keep history, bookmarks and cookies on the device, like any browser, until you clear them. Private tabs keep nothing. The Android app takes no part in cloud backups.
 - On iOS, Safari compiles and enforces the rules. The extensions never see browsing data.
-- No analytics, no accounts, no servers. Every network call NullRoute makes goes to this repository's `lists` branch.
+- No analytics and no server. Besides the sites you open, NullRoute itself contacts this repository's `lists` branch. On Android, a few extras talk to others and are off until you use them (search suggestions: DuckDuckGo; signing in: Google; sync: your own computer), and "Warn about dangerous sites" also turns on WebView's Google Safe Browsing, which works with partial hashes.
 
 ---
 
@@ -571,4 +624,4 @@ nullroute/
 
 ## Licence
 
-GPL-3.0. Filter lists and feeds keep their own licences (table above): EasyList and EasyPrivacy © The EasyList authors, uBlock filters © Raymond Hill and contributors, AdGuard CNAME trackers © AdGuard, StevenBlack hosts © Steven Black, HaGeZi TIF © HaGeZi, Phishing.Database © Mitchell Krog. Tracker Radar data is used only to produce the evaluation numbers and is not redistributed. Scriptlet behaviour follows uBlock Origin's documented semantics; the implementation is original.
+GPL-3.0. Filter lists and feeds keep their own licences (table above): EasyList and EasyPrivacy © The EasyList authors, uBlock filters © Raymond Hill and contributors, AdGuard CNAME trackers © AdGuard, StevenBlack hosts © Steven Black, HaGeZi TIF © HaGeZi, Phishing.Database © Mitchell Krog. Tracker Radar data is used only to produce the evaluation numbers and is not redistributed. Scriptlets and stand-in scripts marked as uBlock Origin's are © Raymond Hill and contributors, GPL-3.0-or-later; the others follow its documented semantics with NullRoute's own code. The Public Suffix List is MPL-2.0.

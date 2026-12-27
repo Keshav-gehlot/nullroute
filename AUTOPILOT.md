@@ -13,9 +13,12 @@ Direction: turn NullRoute into a desktop browser on Electron (Chromium) in `brow
 - [x] 5. Cosmetic filtering and scriptlets: inject the compiled cosmetic CSS and uBO-compatible scriptlets from `extension/src/scriptlets` per site. Tests.
 - [x] 6. Per-site shields panel: toggle blocking, cosmetic, scriptlets and fingerprint protection per site (reuse `extension/src/lib/shields`), persisted in the profile. Tests.
 - [x] 7. Settings page and privacy defaults: third-party cookie blocking, canvas/audio farbling (reuse `extension/src/shields/farble.js`), search engine choice, clear-on-exit. Three settings tests; browser unit suite 43 tests.
-- [ ] 8. Packaging: Windows installer and portable executable built locally; Linux AppImage/deb and CI artifacts remain. Code signing is BLOCKED: needs Keshav (certificates).
-- [ ] 9. Wider e2e coverage: shields, settings, downloads, crash/unresponsive-tab handling; screenshots as CI artifacts.
-- [ ] 10. Filter-list updates in the browser: fetch the `lists` branch on a schedule with integrity checks, fall back to bundled lists.
+- [x] 8. Packaging: Windows installer and portable executable, Linux AppImage and deb, built by `desktop-packages.yml` and kept as run artifacts. Code signing is BLOCKED: needs Keshav (certificate).
+- [x] 9. Wider e2e coverage: shields, settings, downloads, crash/unresponsive-tab handling; screenshots as CI artifacts.
+- [x] 10. Filter-list updates in the browser: fetch the `lists` branch on a schedule with integrity checks, fall back to bundled lists.
+- [x] 11. Android: the app is a browser first, with its own rule engine; tested on an emulator against a hostile local web.
+
+Nothing is queued. Waiting for Keshav: a Windows code-signing certificate, an Android release key (`docs/PLAY_STORE_RELEASE_CHECKLIST.md`), rotating the old Google OAuth client secret, and the legal items in `docs/COMPLIANCE_AND_PRIVACY.md`.
 
 ## Run log
 - 2026-12-21 (IST) · app · YouTube ad coverage: implemented `json-prune-fetch-response` scriptlets with URL matching, fetch JSON/text response handling and `[-]` array paths so current uBlock YouTube quick-fixes are retained by the compiler and run in the browser; rebuilt current lists (3,016 scriptlets on 2,190 sites) and portable Windows 0.1.1 executable · focused runtime scriptlet tests 4/4, compiler tests 77/77, browser unit tests 43/43 · blocker: full Electron E2E cannot launch locally because Electron 45 rejects Playwright's remote-debugging-port CLI switch; one unrelated extension reputation test fails (0/30 feed entries)

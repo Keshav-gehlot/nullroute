@@ -275,7 +275,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
 
     fun exitVideo() { exitFullscreen?.invoke(); exitFullscreen = null; fullscreen = null }
 
-    fun stop(tab: Tab) { tab.page?.stopLoading(); tab.progress = 100 }
+    fun stop(tab: Tab) { tab.page?.stop(); tab.progress = 100 }
 
     fun setDesktop(tab: Tab, on: Boolean) {
         sites.set(shields.site(tab.host), Sites.DESKTOP, on, tab.private)

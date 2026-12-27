@@ -120,9 +120,9 @@ def test_ads_never_leave_the_phone(phone, web):
     assert phone.js("getComputedStyle(document.getElementById('slot')).display", page) == "none"
     assert phone.js("getComputedStyle(document.getElementById('adframe')).display", page) == "none"
     assert shields(phone) >= 6
-    agent = web.headers["news.test/"]["User-Agent"]
+    agent = web.headers["news.test/"]["user-agent"]
     assert "wv" not in agent and "Version/4.0" not in agent and "Mobile" in agent
-    assert web.headers["news.test/"]["Sec-GPC"] == "1"
+    assert web.headers["news.test/"]["sec-gpc"] == "1"
     phone.tap("Shields on,", exact=False)
     assert phone.find("stopped on this page", timeout=5)
     time.sleep(0.8)
@@ -169,6 +169,8 @@ def test_back_and_links_in_new_tabs(phone, web):
     before = tabs(phone)
     phone.tap_in_page("#next", page)
     phone.until("document.title === 'Second story'", "news.test/two")
+    time.sleep(1)
+    assert shields(phone) == 0, "a page without ads starts from zero"
     phone.back()
     phone.until("document.title.startsWith('Morning')", page)
     phone.tap_in_page("#other", page)
@@ -272,6 +274,8 @@ def test_full_screen_video(phone, web):
     page = visit(phone, "video.test/", "video")
     phone.tap_in_page("#go", page)
     phone.until("!!document.fullscreenElement", page)
+    if phone.find("Got it", timeout=4):  # Android explains full screen once per app
+        phone.tap("Got it")
     time.sleep(1)
     assert phone.find("Menu", timeout=1) is None, "nothing over the video"
     phone.shot("11-full-screen")
@@ -448,7 +452,7 @@ def test_start_up_and_memory(phone, web, capsys):
         # Two things that depend on the WebView a phone has, for the record rather than as a verdict.
         part = web.headers.get("news.test/app.js", {})
         print("webview:", re.search(r"Current WebView package.*", sh("dumpsys webviewupdate"))[0])
-        print("privacy signal on every request:", "Sec-GPC" in part, "| app named in requests:", part.get("X-Requested-With"))
+        print("privacy signal on every request:", "sec-gpc" in part, "| app named in requests:", part.get("x-requested-with"))
         print("\n".join(log.strip().splitlines()[-6:]))
     crash = adb("logcat", "-d", "-b", "crash")
     assert PKG not in crash, crash[-3000:]

@@ -12,6 +12,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Message
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -43,7 +44,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.keshavgehlot.nullroute.data.PrivacyUrls
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /** One live page: a WebView with NullRoute's blocking, pop-up and privacy rules wired in. */
@@ -59,8 +60,13 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
     @Volatile private var hostile = false
 
     private var loadedAt = 0L
-    private val hits = ConcurrentHashMap<String, AtomicInteger>()
-    private val pending = AtomicInteger()
+
+    /** Stopped requests that aren't shown yet, by host. Every page load gets a fresh one. */
+    @Volatile private var hits = ConcurrentHashMap<String, Int>()
+    private val waiting = AtomicBoolean()
+    /** When the page being fetched was asked for; 0 once it has taken over the tab. */
+    @Volatile private var arriving = 0L
+
     private var upgradedFrom = ""
     private var dialogs = 0
     var onScroll: ((dy: Int) -> Unit)? = null
@@ -102,7 +108,9 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
         webChromeClient = Chrome()
         setDownloadListener { url, agent, disposition, mime, length ->
             val name = URLUtil.guessFileName(url, disposition, mime)
-            ui.post { browser.download = DownloadAsk(url, name, mime, length, agent, hostOf(main)) }
+            val from = hostOf(main)
+            stay()
+            ui.post { browser.download = DownloadAsk(url, name, mime, length, agent, from) }
         }
         setOnLongClickListener { longPress() }
         isFocusableInTouchMode = true
@@ -119,6 +127,14 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             return
         }
         loadUrl(url, if (policy.shields) GPC else emptyMap())
+    }
+
+    fun stop() { stopLoading(); stay() }
+
+    /** What was being fetched won't replace the page after all, so its requests count as this page's again. */
+    private fun stay() {
+        arriving = 0
+        url?.let(::begin)
     }
 
     /** Takes over from the stand-in client that held a new window back (see onCreateWindow). */
@@ -172,18 +188,29 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
     // ---- counting --------------------------------------------------------------------------
 
     private fun count(host: String) {
-        hits.getOrPut(host) { AtomicInteger() }.incrementAndGet()
-        if (pending.getAndIncrement() == 0) ui.postDelayed(::flush, 120)
+        hits.merge(host, 1) { a, b -> a + b }
+        if (waiting.compareAndSet(false, true)) ui.postDelayed(::flush, 120)
     }
 
     /** Called from page scripts for things only they can see, such as a WebSocket. */
     private fun countScript(host: String) = count(host)
 
     private fun flush() {
-        val n = pending.getAndSet(0)
+        // A page's first requests come in before WebView reports that it has started; they aren't the old page's.
+        if (arriving != 0L && SystemClock.uptimeMillis() - arriving < 10_000) { ui.postDelayed(::flush, 150); return }
+        waiting.set(false)
+        show(hits)
+    }
+
+    private fun show(stopped: ConcurrentHashMap<String, Int>) {
+        var n = 0
+        for (h in stopped.keys.toList()) {
+            val c = stopped.remove(h) ?: continue
+            tab.hosts[h] = (tab.hosts[h] ?: 0) + c
+            n += c
+        }
         if (n == 0) return
         tab.blocked += n
-        for ((h, c) in hits) tab.hosts[h] = c.get()
         app.counter.add(n.toLong())
     }
 
@@ -207,6 +234,11 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             val url = request.url.toString()
             if (request.isForMainFrame) {
                 main = url
+                policy = shields.policy(shields.site(hostOf(url)))
+                val old = hits
+                hits = ConcurrentHashMap()
+                arriving = SystemClock.uptimeMillis()
+                ui.post { show(old) }
                 val threat = shields.threat(hostOf(url)) ?: return null
                 ui.post { stopLoading(); tab.url = url; tab.notice = Notice.Blocked(url, threat, threat = true) }
                 return Shields.empty(Shields.HTML)
@@ -232,7 +264,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
                     return true
                 }
                 // A page that already threw a pop-up doesn't get to send the tab elsewhere on its own.
-                if (hostile && !chosen && !request.isRedirect && android.os.SystemClock.uptimeMillis() - loadedAt > 1500) {
+                if (hostile && !chosen && !request.isRedirect && SystemClock.uptimeMillis() - loadedAt > 1500) {
                     blockedPopup(url)
                     return true
                 }
@@ -248,7 +280,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url == "about:blank") return
             begin(url)
-            hits.clear(); pending.set(0); hostile = false; dialogs = 0; loadedAt = Long.MAX_VALUE
+            arriving = 0; hostile = false; dialogs = 0; loadedAt = Long.MAX_VALUE
             browser.resetCounters(tab)
             tab.notice = null
             tab.url = url
@@ -262,7 +294,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            loadedAt = android.os.SystemClock.uptimeMillis()
+            loadedAt = SystemClock.uptimeMillis()
             if (url == "about:blank") return
             tab.progress = 100
             history()

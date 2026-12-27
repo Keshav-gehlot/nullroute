@@ -100,7 +100,7 @@ class Site:
                 host = self.headers.get("Host", "").split(":")[0]
                 path = self.path.split("?")[0]
                 site.hits.append(host + path)
-                site.headers[host + path] = dict(self.headers)
+                site.headers[host + path] = {k.lower(): v for k, v in self.headers.items()}
                 kind, body, extra = "text/html; charset=utf-8", PAGES.get(host, {}).get(path), {}
                 if path == "/app.js":
                     kind, body = "application/javascript", "window.app = 'ran';"
