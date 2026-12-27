@@ -394,7 +394,7 @@ def private_visit(d: Device, address: str, mark: str) -> str:
     time.sleep(1)
     d.type(f"{address}?{mark}")
     sh("input keyevent KEYCODE_ENTER")
-    d.until("document.readyState === 'complete'", f"?{mark}")
+    d.until(f"location.search === '?{mark}' && document.readyState === 'complete'", f"?{mark}")
     return f"?{mark}"
 
 

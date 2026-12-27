@@ -9,6 +9,7 @@ methods plays that part. What the bridge answers is covered by FilterPackTest.kt
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -184,6 +185,15 @@ def test_a_pasted_pop_under_loader_never_runs(visit, mark):
     assert page.evaluate("[!!window.__ran, window.__after]") == [False, True]
     assert page.evaluate("window.__counted") == ["https://pop-under/"]
     assert visit(loader, noPopups=False).evaluate("!!window.__ran")
+
+
+def test_the_app_answers_what_the_script_asks():
+    """Both sides of the bridge name the same settings."""
+    kotlin = (ROOT / "android/app/src/main/kotlin/io/github/keshavgehlot/nullroute/browser/Shields.kt").read_text(encoding="utf-8")
+    answer = kotlin[kotlin.index("fun rules("):kotlin.index("fun hide(")]
+    assert set(re.findall(r"cfg\.(\w+)", (WEB / "page.js").read_text(encoding="utf-8"))) == set(re.findall(r'\\"(\w+)\\":', answer))
+    # A site where you allow pop-ups is the one place where the loaders may run.
+    assert '\\"noPopups\\":${!p.popups}' in answer
 
 
 def test_page_fixes_run_before_the_page(visit):
