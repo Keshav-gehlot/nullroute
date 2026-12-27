@@ -20,6 +20,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
@@ -74,10 +75,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
 
     init {
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        if (tab.private && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-            androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(Browser.PRIVATE_PROFILE)
-            WebViewCompat.setProfile(this, Browser.PRIVATE_PROFILE)
-        }
+        if (tab.private) browser.usePrivateProfile(this)
         // Global Privacy Control belongs on every request, not only on the page itself. Names starting
         // with "Sec-" are the only ones that can be added without setting off CORS checks.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && WebViewFeature.isFeatureSupported(WebViewFeature.CUSTOM_REQUEST_HEADERS)) runCatching {
@@ -110,7 +108,11 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             val name = URLUtil.guessFileName(url, disposition, mime)
             val from = hostOf(main)
             stay()
-            ui.post { browser.download = DownloadAsk(url, name, mime, length, agent, from) }
+            val nothingElse = copyBackForwardList().size == 0
+            ui.post {
+                if (nothingElse) browser.leave(tab)
+                browser.download = DownloadAsk(url, name, mime, length, agent, from)
+            }
         }
         setOnLongClickListener { longPress() }
         isFocusableInTouchMode = true
@@ -250,8 +252,10 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             val url = request.url.toString()
             val scheme = request.url.scheme?.lowercase()
             if (scheme != "http" && scheme != "https") {
-                if (scheme != "about" && scheme != "blob" && scheme != "data" && request.isForMainFrame) external(url, request.hasGesture())
-                return scheme != "about" && scheme != "blob"
+                if (scheme == "about" || scheme == "blob") return false
+                if (scheme == "data") return request.isForMainFrame // fine inside a page, but as an address it's only good for fakes
+                if (request.isForMainFrame) external(url, request.hasGesture())
+                return true
             }
             if (!request.isForMainFrame) return false
             val h = hostOf(url)
@@ -324,6 +328,15 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             if (tab.notice != null || error.description?.contains("ERR_ABORTED") == true) return
             tab.url = url
             tab.notice = Notice.Failed(url, offline = !shields.online(), detail = error.description?.toString().orEmpty())
+        }
+
+        /** The server's own sign-in, as routers and lab machines have. Never for something embedded in the page. */
+        override fun onReceivedHttpAuthRequest(view: WebView, handler: HttpAuthHandler, host: String, realm: String?) {
+            if (host != hostOf(main) || browser.activeId != tab.id) return handler.cancel()
+            browser.signIn = SignIn(host, main.startsWith("https://")) { name, password ->
+                browser.signIn = null
+                if (name == null) handler.cancel() else handler.proceed(name, password)
+            }
         }
 
         override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
@@ -475,8 +488,21 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean =
             browser.host?.chooseFiles(params, callback) ?: false
 
-        // Sites can't use the camera, microphone or location here, and aren't told why.
-        override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+        // Sites can't use the camera, microphone or location here, and aren't told why. Films and music with
+        // copy protection need an ID made for this one site, which is yours to give.
+        override fun onPermissionRequest(request: PermissionRequest) {
+            val protected = arrayOf(PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID)
+            val site = shields.site(hostOf(request.origin.toString()))
+            when {
+                protected[0] !in request.resources -> request.deny()
+                browser.sites.has(site, Sites.PROTECTED_OK) -> request.grant(protected)
+                browser.activeId != tab.id -> request.deny()
+                else -> browser.snack = Snack("$site wants to play copy-protected video or music", "Allow", seconds = 30) {
+                    browser.sites.set(site, Sites.PROTECTED_OK, true, tab.private)
+                    request.grant(protected)
+                }
+            }
+        }
         override fun onGeolocationPermissionsShowPrompt(origin: String, callback: GeolocationPermissions.Callback) = callback.invoke(origin, false, false)
 
         override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) = ask(url, message, null, false, result)

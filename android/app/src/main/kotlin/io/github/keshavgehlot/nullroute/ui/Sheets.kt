@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -39,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,11 +52,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -232,7 +240,7 @@ fun ShieldsContent(browser: Browser, tab: Tab, site: String) {
         }
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            TextButton(onClick = { browser.clearSite(tab.url) }) { Text("Clear cookies and data for this site", style = MaterialTheme.typography.labelLarge, color = ink.accent) }
+            TextButton(onClick = { browser.clearSite(tab) }) { Text("Clear cookies and data for this site", style = MaterialTheme.typography.labelLarge, color = ink.accent) }
         }
     }
 }
@@ -268,7 +276,7 @@ fun PageDialogs(browser: Browser) {
                         MenuRow(Ic.Download, "Save image") {
                             then {
                                 val name = android.webkit.URLUtil.guessFileName(image, null, null)
-                                val ok = runCatching { browser.downloads.start(image, name, tab?.page?.settings?.userAgentString.orEmpty(), null, tab?.url) }.isSuccess
+                                val ok = runCatching { browser.downloads.start(image, name, tab?.page?.settings?.userAgentString.orEmpty(), null, tab?.url, browser.cookies(tab).getCookie(image)) }.isSuccess
                                 browser.snack = Snack(if (ok) "Saving $name" else "That image can't be saved")
                             }
                         }
@@ -294,13 +302,40 @@ fun PageDialogs(browser: Browser) {
                 Spacer(Modifier.height(10.dp))
                 BigButton("Download", Modifier.fillMaxWidth(), soft = risky) {
                     then {
-                        val ok = runCatching { browser.downloads.start(d.url, d.name, d.userAgent, d.mime, browser.active?.url) }.isSuccess
+                        val ok = runCatching { browser.downloads.start(d.url, d.name, d.userAgent, d.mime, browser.active?.url, browser.cookies(browser.active).getCookie(d.url)) }.isSuccess
                         browser.snack = Snack(if (ok) "Downloading ${d.name}" else "This page's file can't be saved from outside the page")
                     }
                 }
                 if (risky) BigButton("Cancel", Modifier.fillMaxWidth()) { then { } }
             }
         }
+    }
+    browser.signIn?.let { s ->
+        var name by remember(s) { mutableStateOf("") }
+        var password by remember(s) { mutableStateOf("") }
+        val first = remember { FocusRequester() }
+        AlertDialog(
+            onDismissRequest = { s.answer(null, "") }, containerColor = ink.background,
+            title = { Text("Sign in to ${s.host}", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                LaunchedEffect(s) { first.requestFocus() }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (!s.encrypted) Text("The connection isn't encrypted, so others on this network could read your password.", style = MaterialTheme.typography.bodyMedium, color = ink.stop)
+                    OutlinedTextField(
+                        name, { name = it }, Modifier.fillMaxWidth().focusRequester(first), label = { Text("Name") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Next),
+                    )
+                    OutlinedTextField(
+                        password, { password = it }, Modifier.fillMaxWidth(), label = { Text("Password") }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { s.answer(name, password) }),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { s.answer(name, password) }) { Text("Sign in") } },
+            dismissButton = { TextButton(onClick = { s.answer(null, "") }) { Text("Cancel") } },
+        )
     }
     browser.dialog?.let { p ->
         var text by remember(p) { mutableStateOf(p.default.orEmpty()) }

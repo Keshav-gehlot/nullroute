@@ -158,7 +158,7 @@ fun SitesScreen(app: NullRouteApp, onBack: () -> Unit) {
                 body = listOfNotNull(
                     "Shields off".takeIf { f and Sites.SHIELDS_OFF != 0 }, "pop-ups allowed".takeIf { f and Sites.POPUPS_OK != 0 },
                     "scripts blocked".takeIf { f and Sites.NO_SCRIPTS != 0 }, "fingerprinting allowed".takeIf { f and Sites.FINGERPRINT_OK != 0 },
-                    "desktop version".takeIf { f and Sites.DESKTOP != 0 },
+                    "desktop version".takeIf { f and Sites.DESKTOP != 0 }, "copy-protected video allowed".takeIf { f and Sites.PROTECTED_OK != 0 },
                 ).joinToString(", ").replaceFirstChar { it.uppercase() },
                 trailing = { TapIcon(Ic.Close, "Reset $site", iconSize = 18.dp, tint = LocalInk.current.text3) { sites.reset(site) } },
             )

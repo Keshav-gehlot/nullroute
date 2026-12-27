@@ -213,6 +213,13 @@ def test_a_page_cant_send_the_tab_to_an_advertiser(phone, web):
     assert shown_host(phone, "movies.test")
 
 
+def test_a_pasted_pop_under_loader_never_runs(phone, web):
+    page = visit(phone, "pasted.test/", "pasted", "window.after")
+    assert phone.js("window.loader === undefined", page), "the loader's code ran"
+    assert shields(phone) == 1
+    phone.until("window.heard === 'hello'", page)  # a frame made of a data: address is still a frame
+
+
 def test_ad_blocker_checks_are_passed(phone, web):
     page = visit(phone, "wall.test/", "wall", "document.title === 'checked'")
     assert phone.js("window.seen", page) == {"failed": 0, "loader": True, "ima": True, "gpt": True}
@@ -291,6 +298,37 @@ def test_downloads(phone, web):
     assert phone.find("report.pdf", timeout=1)
     phone.shot("11-download")
     phone.back()
+    # The same file behind a link that opens a new tab leaves no empty tab behind.
+    before = tabs(phone)
+    phone.tap_in_page("#filetab", page)
+    assert phone.find("Download this file?", timeout=10), phone.labels()
+    phone.back()
+    assert shown_host(phone, "news.test") and tabs(phone) == before
+
+
+def test_a_server_that_asks_for_a_password(phone, web):
+    phone.open_url("https://router.test/?login")
+    assert phone.find("Sign in to router.test", timeout=15), phone.labels()
+    for text in ("admin", "wrong"):
+        phone.type(text)
+        sh("input keyevent KEYCODE_ENTER")
+    time.sleep(1.5)
+    assert phone.find("Sign in to router.test", timeout=10), "a wrong password gets another chance"
+    phone.type("admin")
+    sh("input keyevent KEYCODE_ENTER")
+    phone.type("letmein")
+    phone.shot("07-sign-in")
+    sh("input keyevent KEYCODE_ENTER")
+    phone.until("document.title === 'Router'", "?login")
+
+
+def test_copy_protected_video_asks_first(phone, web):
+    page = visit(phone, "film.test/", "film")
+    if not phone.find("film.test wants to play", exact=False, timeout=6):
+        pytest.skip(f"no copy protection on this emulator: {phone.js('document.title', page)}")
+    assert phone.js("document.title", page) == "waiting"
+    phone.tap("Allow")
+    phone.until("document.title === 'allowed'", page)
 
 
 def test_tab_grid_with_previews(phone, web):
@@ -349,19 +387,32 @@ def test_find_in_page(phone, web):
     phone.tap("Close find")
 
 
+def private_visit(d: Device, address: str, mark: str) -> str:
+    sh(f"am start -W -a {PKG}.NEW_PRIVATE_TAB -n {PKG}/.ui.MainActivity")
+    assert d.find("Private tab", timeout=8)
+    d.tap("Search or type a URL")
+    time.sleep(1)
+    d.type(f"{address}?{mark}")
+    sh("input keyevent KEYCODE_ENTER")
+    d.until("document.readyState === 'complete'", f"?{mark}")
+    return f"?{mark}"
+
+
 def test_private_tabs_leave_nothing(phone, web):
+    stored = "document.cookie + (localStorage.getItem('who') || '')"
     page = visit(phone, "store.test/", "normal")
     phone.js("document.cookie = 'who=normal; max-age=9999'; localStorage.setItem('who', 'normal')", page)
-    sh(f"am start -W -a {PKG}.NEW_PRIVATE_TAB -n {PKG}/.ui.MainActivity")
-    assert phone.find("Private tab", timeout=8)
-    phone.tap("Search or type a URL")
-    time.sleep(1)
-    phone.type("store.test/?hidden")
-    sh("input keyevent KEYCODE_ENTER")
-    phone.until("document.readyState === 'complete'", "?hidden")
-    assert phone.js("document.cookie + (localStorage.getItem('who') || '')", "?hidden") == "", "a private tab doesn't see the normal session"
-    phone.js("document.cookie = 'who=secret; max-age=9999'", "?hidden")
-    assert phone.js("document.cookie", page) == "who=normal"
+    hidden = private_visit(phone, "store.test/", "hidden")
+    assert phone.js(stored, hidden) == "", "a private tab doesn't see the normal session"
+    phone.js("document.cookie = 'who=secret; max-age=9999'; localStorage.setItem('who', 'secret')", hidden)
+    assert phone.js(stored, page) == "who=normalnormal"
+    # Clearing the site clears it for the session this tab belongs to, and only there.
+    phone.tap("Shields on,", exact=False)
+    phone.tap("Clear cookies and data for this site")
+    phone.back()
+    phone.until("document.cookie === ''", hidden)
+    assert phone.js(stored, page) == "who=normalnormal"
+    phone.js("document.cookie = 'who=secret; max-age=9999'; localStorage.setItem('who', 'secret')", hidden)
     phone.tap(" open tabs", exact=False)
     time.sleep(1)
     phone.tap("Close all")
@@ -372,6 +423,13 @@ def test_private_tabs_leave_nothing(phone, web):
     time.sleep(1)
     assert not [n for n in phone.nodes() if "?hidden" in n.text], "nothing private in history"
     phone.back()
+    again = private_visit(phone, "store.test/", "again")
+    assert phone.js(stored, again) == "", "the next private tab starts with nothing"
+    phone.tap(" open tabs", exact=False)
+    time.sleep(1)
+    phone.tap("Close all")
+    time.sleep(1)
+    phone.tap("Done")
 
 
 def test_turning_the_phone_keeps_the_page(phone, web):

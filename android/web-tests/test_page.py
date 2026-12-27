@@ -180,10 +180,10 @@ def test_a_bait_taken_away_at_once_teaches_it_nothing(visit):
 @pytest.mark.parametrize("mark", ["['popundersPerIP','0']", "decodeURI('wd%60andp%5EjZd')", "'BCEFGHIJKLMNOPQRTUVWXYZ123456789'"])
 def test_a_pasted_pop_under_loader_never_runs(visit, mark):
     loader = f"<script>window.__ran = [{mark}]</script><script>window.__after = true</script>"
-    page = visit(loader, popups=True)
+    page = visit(loader, noPopups=True)
     assert page.evaluate("[!!window.__ran, window.__after]") == [False, True]
     assert page.evaluate("window.__counted") == ["https://pop-under/"]
-    assert visit(loader, popups=False).evaluate("!!window.__ran")
+    assert visit(loader, noPopups=False).evaluate("!!window.__ran")
 
 
 def test_page_fixes_run_before_the_page(visit):

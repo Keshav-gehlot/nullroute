@@ -11,7 +11,6 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.webkit.CookieManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -113,6 +112,7 @@ class Sites(context: Context) {
         const val NO_SCRIPTS = 4
         const val FINGERPRINT_OK = 8
         const val DESKTOP = 16
+        const val PROTECTED_OK = 32
     }
 }
 
@@ -122,13 +122,13 @@ data class Saved(val id: Long, val name: String, val from: String, val bytes: Lo
 class Downloads(private val context: Context) {
     private val dm = context.getSystemService(DownloadManager::class.java)
 
-    fun start(url: String, name: String, userAgent: String, mime: String?, referer: String?): Long =
+    fun start(url: String, name: String, userAgent: String, mime: String?, referer: String?, cookies: String?): Long =
         dm.enqueue(DownloadManager.Request(url.toUri()).apply {
             setTitle(name)
             mime?.let { setMimeType(it) }
             addRequestHeader("User-Agent", userAgent)
-            CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) }
-            referer?.let { addRequestHeader("Referer", it) }
+            cookies?.let { addRequestHeader("Cookie", it) }
+            referer?.takeIf { it.isNotEmpty() }?.let { addRequestHeader("Referer", it) }
             setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
             // Before Android 10 the shared folder needs a storage permission; the app's own folder never does.
             if (Build.VERSION.SDK_INT >= 29) setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)

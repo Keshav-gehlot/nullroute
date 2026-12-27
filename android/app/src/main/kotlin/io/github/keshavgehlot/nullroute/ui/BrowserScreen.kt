@@ -346,7 +346,7 @@ private fun FindBar(tab: Tab, onClose: () -> Unit) {
 fun Snacks(browser: Browser) {
     val ink = LocalInk.current
     val snack = browser.snack
-    LaunchedEffect(snack) { if (snack != null) { delay(if (snack.action != null) 6000 else 3000); if (browser.snack == snack) browser.snack = null } }
+    LaunchedEffect(snack) { if (snack != null) { delay(snack.seconds * 1000L); if (browser.snack == snack) browser.snack = null } }
     AnimatedVisibility(snack != null, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
         val shown = remember { mutableStateOf(snack) }.also { if (snack != null) it.value = snack }.value ?: return@AnimatedVisibility
         Row(

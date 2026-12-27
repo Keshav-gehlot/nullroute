@@ -13,7 +13,7 @@ Everything stays in the app's private storage on the phone.
 
 | What | Why | Kept |
 |---|---|---|
-| History, bookmarks, site icons, cookies, open tabs | So pages and suggestions work | Until cleared. Private tabs use a throwaway WebView profile that is deleted with the last of them |
+| History, bookmarks, site icons, cookies, open tabs | So pages and suggestions work | Until cleared. Private tabs use a throwaway WebView profile that is emptied when the last of them closes and deleted when the app next starts |
 | Names other apps look up, while protection is on | To check them and list them under Activity | In memory only, until protection restarts |
 | Blocked and allowed sites, switches | Your settings | Until changed |
 | Counts of blocked requests per day | The numbers on the new tab and protection pages | 7 days, plus a total |
@@ -57,8 +57,9 @@ the screen back.
 | `POST_NOTIFICATIONS` | Its notification. Asked for when protection is first switched on, never at start-up |
 | `RECEIVE_BOOT_COMPLETED` | Switches protection back on after a restart, if it was on |
 
-Camera, microphone and location requests from sites are refused, and the app itself never asks for them. Downloads go through
-the system's download manager and need no storage permission.
+Camera, microphone and location requests from sites are refused, and the app itself never asks for them. Copy-protected video
+and music need an identifier that Android makes for one site; the app asks you before a site gets it. Downloads go through the
+system's download manager and need no storage permission.
 
 ## Before a public release
 

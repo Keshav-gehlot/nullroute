@@ -88,7 +88,7 @@
   new MutationObserver((records) => {
     for (const r of records) {
       if (r.type === 'attributes') { if (cfg.generic && r.target.isConnected) survey(r.target); continue; }
-      for (const n of r.addedNodes) if (n.nodeType === 1) { roots.push(n); if (cfg.popups && n.localName === 'script') defuse(n); }
+      for (const n of r.addedNodes) if (n.nodeType === 1) { roots.push(n); if (cfg.noPopups && n.localName === 'script') defuse(n); }
     }
     if (roots.length || fresh.length) later();
   }).observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'id'] });

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.ServiceWorkerController
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebStorage
@@ -21,7 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebStorageCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.keshavgehlot.nullroute.BuildConfig
 import io.github.keshavgehlot.nullroute.NullRouteApp
@@ -92,9 +96,11 @@ class Tab(val id: Long, val private: Boolean, url: String = "", title: String = 
     val label get() = title.ifBlank { if (isNew) "New tab" else host.removePrefix("www.") }
 }
 
-data class Snack(val text: String, val action: String? = null, val onAction: () -> Unit = {})
+data class Snack(val text: String, val action: String? = null, val seconds: Int = if (action != null) 6 else 3, val onAction: () -> Unit = {})
 data class LinkMenu(val url: String?, val image: String?, val text: String)
 data class DownloadAsk(val url: String, val name: String, val mime: String?, val bytes: Long, val userAgent: String, val from: String)
+/** A server that asks for a name and password itself. Answering with null as the name means "no". */
+data class SignIn(val host: String, val encrypted: Boolean, val answer: (String?, String) -> Unit)
 data class PageDialog(val host: String, val text: String, val default: String?, val confirm: Boolean, val repeat: Boolean, val answer: (Boolean, String?, Boolean) -> Unit)
 
 /** What only an Activity can do. */
@@ -112,6 +118,7 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     var linkMenu by mutableStateOf<LinkMenu?>(null)
     var download by mutableStateOf<DownloadAsk?>(null)
     var dialog by mutableStateOf<PageDialog?>(null)
+    var signIn by mutableStateOf<SignIn?>(null)
     var fullscreen by mutableStateOf<View?>(null); internal set
     internal var exitFullscreen: (() -> Unit)? = null
 
@@ -129,6 +136,10 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     private val session = File(app.filesDir, "session.json")
     private var saving: Job? = null
 
+    /** Private tabs share one throwaway profile, and the first one opened after the last has closed starts a new one. */
+    private var privateRun = 0
+    private val privateProfile get() = "private-$privateRun"
+
     val active: Tab? get() = tabs.firstOrNull { it.id == activeId }
 
     init {
@@ -136,7 +147,8 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
         if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
         restore()
         if (tabs.isEmpty()) newTab()
-        shields.guardServiceWorkers()
+        runCatching { shields.guard(ServiceWorkerController.getInstance()) }
+        sweepPrivate()
         scope.launch { shields.load() }
     }
 
@@ -212,13 +224,39 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
         tab.saved = null
     }
 
-    /** Private tabs share one throwaway profile: cookies, storage and cache go when the last one closes. */
+    // ---- private tabs ----------------------------------------------------------------------
+
+    /** Has to come before anything else is done with a private tab's WebView. */
+    internal fun usePrivateProfile(web: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        shields.guard(ProfileStore.getInstance().getOrCreateProfile(privateProfile).serviceWorkerController)
+        WebViewCompat.setProfile(web, privateProfile)
+    }
+
+    private fun profile(tab: Tab?): Profile? {
+        if (tab?.private != true || !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return null
+        return runCatching { ProfileStore.getInstance().getProfile(privateProfile) }.getOrNull()
+    }
+
+    /** The cookies this tab's pages see: the ordinary ones, or the private session's. */
+    fun cookies(tab: Tab?): CookieManager = profile(tab)?.cookieManager ?: CookieManager.getInstance()
+
+    /** The last private tab has closed. WebView won't delete a profile it has used before the app starts again, so empty it now. */
     private fun forgetPrivate() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
-        scope.launch {
-            delay(500) // the profile is in use until its last WebView is really gone
-            runCatching { ProfileStore.getInstance().deleteProfile(PRIVATE_PROFILE) }
+        val old = privateProfile
+        privateRun++
+        runCatching {
+            val used = ProfileStore.getInstance().getProfile(old) ?: return
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) WebStorageCompat.deleteBrowsingData(used.webStorage) { }
+            else { used.cookieManager.removeAllCookies(null); used.webStorage.deleteAllData() }
         }
+    }
+
+    /** At the start: the empty shells of earlier private sessions, or a full one if the app was killed. */
+    private fun sweepPrivate() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) return
+        runCatching { ProfileStore.getInstance().run { allProfileNames.filter { it != Profile.DEFAULT_PROFILE_NAME }.forEach(::deleteProfile) } }
     }
 
     // ---- loading ---------------------------------------------------------------------------
@@ -266,6 +304,15 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     }
 
     fun forward(tab: Tab) { tab.notice = null; tab.page?.goForward() }
+
+    /** A tab that turned out to be only a file: there's no page in it to show. */
+    internal fun leave(tab: Tab) {
+        val from = tab.opener?.takeIf { it in tabs }
+        if (from == null && !tab.external) return home(tab)
+        val shown = tab.id == activeId
+        close(tab, quiet = true)
+        if (shown && from != null) select(from)
+    }
 
     fun reload(tab: Tab) {
         val again = tab.notice
@@ -333,16 +380,21 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
         snack = Snack("Browsing data cleared")
     }
 
-    /** Cookies and storage of one site, sub-domains included. */
-    fun clearSite(url: String) {
-        val cm = CookieManager.getInstance()
-        val host = hostOf(url)
-        val site = shields.site(host)
-        cm.getCookie(url).orEmpty().split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }.forEach { name ->
-            for (domain in setOf("", "; Domain=$host", "; Domain=.$site")) cm.setCookie(url, "$name=; Max-Age=0; Path=/$domain")
+    /** What one site has stored, sub-domains included, in the session this tab belongs to. */
+    fun clearSite(tab: Tab) {
+        val url = tab.url
+        val site = shields.site(tab.host)
+        val storage = profile(tab)?.webStorage ?: WebStorage.getInstance()
+        val done = WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA) &&
+            runCatching { WebStorageCompat.deleteBrowsingDataForSite(storage, site) { } }.isSuccess
+        if (!done) {
+            val cm = cookies(tab)
+            cm.getCookie(url).orEmpty().split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }.forEach { name ->
+                for (domain in setOf("", "; Domain=${tab.host}", "; Domain=.$site")) cm.setCookie(url, "$name=; Max-Age=0; Path=/$domain")
+            }
+            cm.flush()
+            storage.deleteOrigin(url.substringBefore("://") + "://" + tab.host)
         }
-        cm.flush()
-        WebStorage.getInstance().deleteOrigin(url.substringBefore("://") + "://" + host)
         snack = Snack("Cleared data for $site")
     }
 
@@ -388,7 +440,6 @@ class Browser(val app: NullRouteApp, private val scope: CoroutineScope = MainSco
     }
 
     companion object {
-        const val PRIVATE_PROFILE = "private"
         private const val MAX_LIVE = 5
         private val LOOKS_LIKE_ADDRESS = Regex("""^(localhost|[^\s/:?#]+\.[a-zA-Z\u00a1-\uffff-]{2,}|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-fA-F:]+])(:\d+)?([/?#].*)?$""")
 

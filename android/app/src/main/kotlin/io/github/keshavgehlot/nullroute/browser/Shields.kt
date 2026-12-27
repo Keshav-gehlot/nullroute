@@ -36,7 +36,7 @@ import kotlin.random.Random
  */
 class Shields(private val app: NullRouteApp, private val sites: Sites) {
     /** What applies to one page. Read from network threads, so it never changes once made. */
-    data class Policy(val shields: Boolean, val popups: Boolean, val farble: Boolean, val youtube: Boolean, val nags: Boolean) {
+    data class Policy(val shields: Boolean, /** Allowed here by the user. */ val popups: Boolean, val farble: Boolean, val youtube: Boolean, val nags: Boolean) {
         companion object { val DEFAULT = Policy(shields = true, popups = false, farble = false, youtube = true, nags = true) }
     }
 
@@ -197,7 +197,7 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
             val site = pack?.pages?.site(host)
             val youtube = p.youtube && YOUTUBE.containsMatchIn(host)
             return "{\"css\":${JSONObject.quote(site?.css.orEmpty())},\"calls\":${site?.scripts ?: "[]"}," +
-                "\"generic\":${site?.generic == true},\"farble\":${p.farble},\"youtube\":$youtube,\"nags\":${p.nags},\"popups\":${p.popups}}"
+                "\"generic\":${site?.generic == true},\"farble\":${p.farble},\"youtube\":$youtube,\"nags\":${p.nags},\"noPopups\":${!p.popups}}"
         }
 
         @JavascriptInterface
@@ -215,10 +215,10 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
         fun popups(): Int = popups.invoke()
     }
 
-    /** Requests a site's service worker makes on its own belong to no tab. */
-    fun guardServiceWorkers() {
+    /** Requests a site's service worker makes on its own belong to no tab. Every profile has its own workers. */
+    fun guard(workers: ServiceWorkerController) {
         runCatching {
-            ServiceWorkerController.getInstance().setServiceWorkerClient(object : ServiceWorkerClient() {
+            workers.setServiceWorkerClient(object : ServiceWorkerClient() {
                 override fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
                     val page = request.requestHeaders["Referer"] ?: request.requestHeaders["Origin"] ?: return null
                     return intercept(request.url.toString(), request, page, policy(site(hostOf(page))))

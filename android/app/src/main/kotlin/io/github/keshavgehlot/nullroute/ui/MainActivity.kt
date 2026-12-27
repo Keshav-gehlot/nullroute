@@ -9,6 +9,7 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import androidx.activity.ComponentActivity
@@ -204,6 +205,7 @@ class MainActivity : ComponentActivity(), BrowserHost {
         if (!isChangingConfigurations) browser.active?.page?.onPause()
         browser.saveNow()
         app.counter.save()
+        browser.io { CookieManager.getInstance().flush() } // a sign-in shouldn't be lost when Android closes the app
     }
 
     override fun onDestroy() {

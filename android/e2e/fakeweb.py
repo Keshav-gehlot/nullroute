@@ -26,7 +26,8 @@ STORY = "<p>" + "The quick brown fox jumps over the lazy dog. " * 12 + "</p>"
 
 ARTICLE = f"""<!doctype html><title>Morning briefing - News</title><meta name=theme-color content='#123456'>{STYLE}
 <h1>Morning briefing</h1><p id=links><a id=next href='https://news.test/two'>Next story</a> ·
-<a id=other target=_blank href='https://other.test/page'>Other site</a> · <a id=file href='https://news.test/report.pdf'>Report</a></p>
+<a id=other target=_blank href='https://other.test/page'>Other site</a> · <a id=file href='https://news.test/report.pdf'>Report</a> ·
+<a id=filetab target=_blank href='https://news.test/report.pdf'>in a new tab</a></p>
 <ins class='adsbygoogle' id=slot data-ad-client='ca-pub-1' data-ad-slot='1' style='display:block;height:250px;background:#fc0'>advert</ins>
 <script src='https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js'></script>
 <script src='https://securepubads.g.doubleclick.net/tag/js/gpt.js'></script>
@@ -68,6 +69,19 @@ WALL = f"""<!doctype html><title>Checking</title>{STYLE}<h1 id=story>The story</
   }});
 </script>{STORY}"""
 
+# Pop-under networks have sites paste their loader into the page itself. Below it, a frame with no address of its own.
+PASTED = f"""<!doctype html><title>Pasted</title>{STYLE}<h1>Pasted</h1>
+<script>window.loader = ['siteId', 1, 'popundersPerIP', '0'];</script><script>window.after = true;</script>
+<script>addEventListener('message', (e) => {{ window.heard = e.data; }});</script>
+<iframe src="data:text/html,<p>inside</p><script>parent.postMessage('hello', '*')</script>" width=300 height=80></iframe>"""
+
+# A site with copy protection. The answer to the question only comes once somebody has answered it.
+FILM = f"""<!doctype html><title>waiting</title>{STYLE}<h1>Film</h1>
+<script>navigator.requestMediaKeySystemAccess('com.widevine.alpha', [{{ initDataTypes: ['cenc'], videoCapabilities: [{{ contentType: 'video/mp4; codecs="avc1.42E01E"' }}] }}])
+  .then(() => {{ document.title = 'allowed'; }}, (e) => {{ document.title = 'refused: ' + e.name; }});</script>"""
+
+LOGIN = "Basic " + base64.b64encode(b"admin:letmein").decode()
+
 PAGES = {
     "news.test": {"/": ARTICLE, "/two": f"<!doctype html><title>Second story</title>{STYLE}<h1>Second story</h1>{STORY}"},
     "other.test": {"/page": f"<!doctype html><title>Other site</title>{STYLE}<h1>Other site</h1>{STORY}"},
@@ -81,6 +95,9 @@ PAGES = {
     "login.test": {"/": f"<!doctype html><title>Sign in</title>{STYLE}<h1>Sign in</h1><button id=go style='font-size:22px;padding:16px' onclick=\"window.open('https://{SIGN_IN}/o/oauth2/auth?x=1','_blank','width=500')\">Sign in with Google</button>"},
     "ask.test": {"/": f"<!doctype html><title>Ask</title>{STYLE}<h1>Ask</h1><button id=go style='font-size:22px;padding:16px' onclick=\"document.title = 'said ' + confirm('Delete the draft?')\">Ask me</button>"},
     "video.test": {"/": f"<!doctype html><title>Video</title>{STYLE}<h1>Video</h1><div id=player style='background:#135;height:220px'><button id=go style='font-size:22px;padding:16px' onclick='player.requestFullscreen()'>Full screen</button></div>"},
+    "pasted.test": {"/": PASTED},
+    "film.test": {"/": FILM},
+    "router.test": {"/": f"<!doctype html><title>Router</title>{STYLE}<h1>Router</h1>"},
     "store.test": {"/": f"<!doctype html><title>Store</title>{STYLE}<h1>Store</h1>"},
     SIGN_IN: {"/o/oauth2/auth": f"<!doctype html><title>Google sign-in</title>{STYLE}<h1>Choose an account</h1>"},
 }
@@ -110,8 +127,11 @@ class Site:
                     kind, body = "application/javascript", "window.adNetworkRan = true;"
                 elif path.endswith((".gif", ".ico", ".png")):
                     kind, body = "image/gif", None
+                status = 200 if body is not None else 404
+                if host == "router.test" and self.headers.get("Authorization") != LOGIN:
+                    status, body, extra = 401, "<title>No entry</title>", {"WWW-Authenticate": 'Basic realm="router"'}
                 data = (body or "").encode()
-                self.send_response(200 if body is not None else 404)
+                self.send_response(status)
                 for k, v in {"Content-Type": kind, "Content-Length": str(len(data)), "Cache-Control": "no-store", **extra}.items():
                     self.send_header(k, v)
                 self.end_headers()
