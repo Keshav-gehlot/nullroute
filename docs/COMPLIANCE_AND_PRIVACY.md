@@ -67,5 +67,5 @@ system's download manager and need no storage permission.
 2. Name a grievance or data-protection contact (GDPR Art. 13, India's DPDP Act s. 8) and check the dates and
    parental-consent rules that apply at that time.
 3. Host the privacy notice on a public HTTPS page. Stores require it.
-4. Rotate the Google OAuth web client secret that was once committed to this repository.
+4. Rotate the Google OAuth web client secret that was exposed earlier. (It is not in this repository or its history; the app only needs the client ID.)
 5. Create a release signing key and back it up; see [the release checklist](PLAY_STORE_RELEASE_CHECKLIST.md).
