@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import androidx.webkit.UserAgentMetadata
+import androidx.webkit.CustomHeader
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -71,6 +72,12 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             androidx.webkit.ProfileStore.getInstance().getOrCreateProfile(Browser.PRIVATE_PROFILE)
             WebViewCompat.setProfile(this, Browser.PRIVATE_PROFILE)
         }
+        // Global Privacy Control belongs on every request, not only on the page itself. Names starting
+        // with "Sec-" are the only ones that can be added without setting off CORS checks.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) && WebViewFeature.isFeatureSupported(WebViewFeature.CUSTOM_REQUEST_HEADERS)) runCatching {
+            val profile = WebViewCompat.getProfile(this)
+            if (!profile.hasCustomHeader("Sec-GPC")) profile.addCustomHeader(CustomHeader("Sec-GPC", "1", setOf("*")))
+        }
         with(settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -85,10 +92,6 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
             javaScriptCanOpenWindowsAutomatically = false
             setGeolocationEnabled(false)
             if (tab.private) cacheMode = WebSettings.LOAD_NO_CACHE.takeIf { !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) } ?: WebSettings.LOAD_DEFAULT
-        }
-        // WebView otherwise tells every site this app's package name.
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
-            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, emptySet())
         }
         // Google Safe Browsing, WebView's own check, on top of NullRoute's list. One switch for both.
         if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) WebSettingsCompat.setSafeBrowsingEnabled(settings, app.settings.current.reputation)
@@ -419,6 +422,7 @@ class PageView(context: Context, private val browser: Browser, val tab: Tab) : W
                     return settle(url)
                 }
                 override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { if (!url.startsWith("about:")) settle(url) }
+                override fun onRenderProcessGone(v: WebView, detail: RenderProcessGoneDetail): Boolean { settled = true; page.destroy(); return true }
             }
             // A window that never goes anywhere is either being written to by the page, or bait.
             ui.postDelayed({ if (!settled) { settled = true; if (guard) { page.destroy(); blockedPopup("") } else browser.adopt(page, next, main, after = tab) } }, 8000)

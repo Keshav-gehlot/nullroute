@@ -2,7 +2,6 @@
 <resources>
     <color name="ink">#1B2333</color>
     <color name="page">#FFFFFF</color>
-    <color name="route">#2F5BEA</color>
 
     <!-- Compose draws the UI; this only sets the launch window background, in the new tab page's colour. -->
     <style name="Theme.NullRoute" parent="android:Theme.Material.Light.NoActionBar">

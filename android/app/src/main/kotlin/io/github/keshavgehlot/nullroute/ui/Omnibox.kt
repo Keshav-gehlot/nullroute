@@ -146,7 +146,8 @@ fun Omnibox(browser: Browser, tab: Tab, onClose: () -> Unit) {
                 flingBehavior = rememberSnapFlingBehavior(list, SnapPosition.Start),
             ) {
                 itemsIndexed(hints, key = { i, h -> "$i${h.go}${h.tab?.id}" }) { i, h ->
-                    HintRow(browser, h, typed, on = i == list.firstVisibleItemIndex && typed.isNotEmpty(), onFill = { value = TextFieldValue(it, TextRange(it.length)) }) { open(h) }
+                    val on by remember(i, typed) { derivedStateOf { i == list.firstVisibleItemIndex && typed.isNotEmpty() } }
+                    HintRow(browser, h, typed, on = on, onFill = { value = TextFieldValue(it, TextRange(it.length)) }) { open(h) }
                 }
                 if (typed.isEmpty() && !tab.isNew) item { PageActions(tab, onClose) }
             }

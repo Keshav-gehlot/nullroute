@@ -15,8 +15,14 @@ concurrency:
 
 jobs:
   emulator:
+    name: Android ${{ matrix.android }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # 35 ships an old WebView (124), 37.2 a current one; the app has to work on both.
+        android: ["35", "37.2"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -38,7 +44,8 @@ jobs:
       - name: Run on the emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: 36
+          system-image-api-level: ${{ matrix.android }}
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -49,7 +56,7 @@ jobs:
       - name: Hand the screenshots over on a branch
         if: always()
         run: |
-          mkdir -p out && cp -f out.log logcat.txt out/ || true
+          mkdir -p out
           cd out && git init -q -b ci-out && git config user.name ci && git config user.email ci@users.noreply.github.com
           git add -A && git commit -q -m "run ${{ github.run_id }}" --allow-empty
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-out
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-out:ci-out-${{ matrix.android }}

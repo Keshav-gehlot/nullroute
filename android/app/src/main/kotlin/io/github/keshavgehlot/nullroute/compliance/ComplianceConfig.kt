@@ -48,10 +48,10 @@ object AppComplianceConfig {
     )
 
     // Before a public release: have both texts reviewed by a lawyer, and add the legal entity, its address and
-    // a grievance / data protection contact (GDPR Art. 13, DPDP Act s.8). See docs/RELEASE.md.
+    // a grievance / data protection contact (GDPR Art. 13, DPDP Act s.8). See docs/PLAY_STORE_RELEASE_CHECKLIST.md.
     val privacySections = listOf(
         DocSection("What stays on this phone", "Pages you visit, bookmarks, site icons, open tabs, your rules and your settings. You can delete them at any time. Private tabs store none of it, and what other apps look up is only kept in memory."),
-        DocSection("What leaves it", "The sites you open, your search engine and your DNS server get what they need to answer you. Filter lists are downloaded from GitHub, which sees your IP address like any site would. When a site looks like one on the phishing list, a slice of that list is fetched to make sure: GitHub learns which of 4,096 slices, never the site's name. With \"Warn about dangerous sites\" on, Android also asks Google Safe Browsing, again with partial fingerprints instead of addresses."),
+        DocSection("What leaves it", "The sites you open, your search engine and your DNS server get what they need to answer you. Sites can also see that the browser is NullRoute: Android's web engine names the app in its requests and has no switch for that. Filter lists are downloaded from GitHub, which sees your IP address like any site would. When a site looks like one on the phishing list, a slice of that list is fetched to make sure: GitHub learns which of 4,096 slices, never the site's name. With \"Warn about dangerous sites\" on, Android also asks Google Safe Browsing, again with partial fingerprints instead of addresses."),
         DocSection("Only if you ask for it", "Search suggestions send what you type to DuckDuckGo. Signing in contacts Google. Sync talks to your own computer over your Wi-Fi. All three are off until you use them."),
         DocSection("No server, no profile", "NullRoute has no server that receives your data, no analytics and no advertising. The check for machine-made addresses scores the address on your phone, not you, and can be turned off."),
         DocSection("Your rights", "Laws such as the GDPR and India's DPDP Act let you see, copy, correct and erase your data, and take back consent. You can do all of that yourself under Settings › Privacy and your data."),
