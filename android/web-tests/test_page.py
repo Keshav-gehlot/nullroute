@@ -167,6 +167,25 @@ def test_ad_blocker_walls_come_down(visit):
     assert page.evaluate("getComputedStyle(document.body).overflowY") != "hidden"
 
 
+def test_a_bait_taken_away_at_once_teaches_it_nothing(visit):
+    """just-detect-adblock adds an element with ad-like names, measures it and removes it, over and over."""
+    page = visit("<p>story</p>")
+    look = """() => { const b = document.createElement('div'); b.className = 'ad-slot'; b.style.cssText = 'width:1px;height:1px;position:absolute';
+        document.body.append(b); const h = b.offsetHeight; b.remove(); return h; }"""
+    assert page.evaluate(look) == 1
+    page.wait_for_timeout(150)
+    assert page.evaluate(look) == 1
+
+
+@pytest.mark.parametrize("mark", ["['popundersPerIP','0']", "decodeURI('wd%60andp%5EjZd')", "'BCEFGHIJKLMNOPQRTUVWXYZ123456789'"])
+def test_a_pasted_pop_under_loader_never_runs(visit, mark):
+    loader = f"<script>window.__ran = [{mark}]</script><script>window.__after = true</script>"
+    page = visit(loader, popups=True)
+    assert page.evaluate("[!!window.__ran, window.__after]") == [False, True]
+    assert page.evaluate("window.__counted") == ["https://pop-under/"]
+    assert visit(loader, popups=False).evaluate("!!window.__ran")
+
+
 def test_page_fixes_run_before_the_page(visit):
     page = visit("<script>window.__saw = window.canRunAds</script>", calls=[["set-constant", "canRunAds", "true"], ["no-window-open-if"]])
     assert page.evaluate("window.__saw") is True

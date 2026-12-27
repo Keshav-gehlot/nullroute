@@ -42,7 +42,8 @@ def fetch(url: str, cache: Path | None, offline: bool, name: str) -> str:
             raise SystemExit(f"--offline but no cached copy of {url} at {cached}")
         return cached.read_text(encoding="utf-8", errors="replace")
     last_err = None
-    for attempt in range(3):
+    for wait in (0, 2, 5, 15, 40):  # GitHub's CDN has minutes where it answers 503
+        time.sleep(wait)
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=60) as r:
@@ -55,7 +56,6 @@ def fetch(url: str, cache: Path | None, offline: bool, name: str) -> str:
             return text
         except Exception as e:  # noqa: BLE001 - retried, then reported
             last_err = e
-            time.sleep(2 ** attempt)
     if cached and cached.exists():
         print(f"  ! fetch failed ({last_err}); using cached {cached.name}", file=sys.stderr)
         return cached.read_text(encoding="utf-8", errors="replace")

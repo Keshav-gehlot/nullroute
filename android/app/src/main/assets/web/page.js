@@ -65,6 +65,8 @@
     queued = false;
     const list = roots; roots = [];
     for (const el of list) {
+      // Added and taken away again at once: a bait, put there to see whether it gets hidden.
+      if (!el.isConnected) continue;
       if (cfg.generic) { survey(el); for (const x of el.querySelectorAll('[id],[class]')) survey(x); }
       if (el.localName === 'iframe') collapse(el); else for (const x of el.getElementsByTagName('iframe')) collapse(x);
     }
@@ -72,10 +74,21 @@
     if (sheet.cssRules.length) attach(); // a page that replaces its sheets drops ours too
   };
   const later = () => { if (!queued) { queued = true; setTimeout(work, 30); } };
+
+  // Some pop-under networks paste their loader straight into the page and hop to a fresh domain
+  // whenever one is blocked, so there is no address to go by. The loader stays the same: PopAds has
+  // its settings in it, Propeller and one that makes up a new domain every few hours their code tables.
+  // An observer hears of an inline script just before it runs, in time to turn it into plain text.
+  const LOADER = /popundersPerIP|wd%60andp%5E|BCEFGHIJKLMNOPQRTUVWXYZ123456789/;
+  const defuse = (s) => {
+    if (s.src || s.textContent.length > 200_000 || !LOADER.test(s.textContent)) return;
+    s.type = 'text/plain';
+    app.count('https://pop-under/');
+  };
   new MutationObserver((records) => {
     for (const r of records) {
-      if (r.type === 'attributes') { if (cfg.generic) survey(r.target); continue; }
-      for (const n of r.addedNodes) if (n.nodeType === 1) roots.push(n);
+      if (r.type === 'attributes') { if (cfg.generic && r.target.isConnected) survey(r.target); continue; }
+      for (const n of r.addedNodes) if (n.nodeType === 1) { roots.push(n); if (cfg.popups && n.localName === 'script') defuse(n); }
     }
     if (roots.length || fresh.length) later();
   }).observe(doc, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'id'] });

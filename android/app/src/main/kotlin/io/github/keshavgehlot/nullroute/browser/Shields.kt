@@ -197,7 +197,7 @@ class Shields(private val app: NullRouteApp, private val sites: Sites) {
             val site = pack?.pages?.site(host)
             val youtube = p.youtube && YOUTUBE.containsMatchIn(host)
             return "{\"css\":${JSONObject.quote(site?.css.orEmpty())},\"calls\":${site?.scripts ?: "[]"}," +
-                "\"generic\":${site?.generic == true},\"farble\":${p.farble},\"youtube\":$youtube,\"nags\":${p.nags}}"
+                "\"generic\":${site?.generic == true},\"farble\":${p.farble},\"youtube\":$youtube,\"nags\":${p.nags},\"popups\":${p.popups}}"
         }
 
         @JavascriptInterface

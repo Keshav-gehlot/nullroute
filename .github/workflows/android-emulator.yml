@@ -1,13 +1,12 @@
 name: Android on an emulator
 
 on:
-  push:
-    branches: ["sprint/**"]
-    paths: ["android/**", "compiler/**", ".github/workflows/android-emulator.yml"]
+  pull_request:
+    paths: ["android/**", "compiler/**", "extension/src/scriptlets/**", ".github/workflows/android-emulator.yml"]
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: emulator-${{ github.ref }}
@@ -53,10 +52,10 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash android/e2e/ci.sh
-      - name: Hand the screenshots over on a branch
+      - name: Keep the screenshots and logs
         if: always()
-        run: |
-          mkdir -p out
-          cd out && git init -q -b ci-out && git config user.name ci && git config user.email ci@users.noreply.github.com
-          git add -A && git commit -q -m "run ${{ github.run_id }}" --allow-empty
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ci-out:ci-out-${{ matrix.android }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-${{ matrix.android }}
+          path: out
+          if-no-files-found: ignore

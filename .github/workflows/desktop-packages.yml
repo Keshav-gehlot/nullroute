@@ -4,7 +4,7 @@ name: Desktop packages
 
 on:
   push:
-    branches: [main, "sprint/**"]
+    branches: [main]
     paths: ["browser/**", "extension/src/**", ".github/workflows/desktop-packages.yml"]
   workflow_dispatch:
 

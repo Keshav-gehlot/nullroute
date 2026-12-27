@@ -81,7 +81,7 @@
 
   <rect class="box" x="304" y="180" width="304" height="52" rx="8"/>
   <text class="t" x="316" y="202">Fold ||domain^ → requestDomains</text>
-  <text class="s" x="316" y="220"><tspan class="num">~507k</tspan> filters → <tspan class="num">15,623</tspan> DNR rules</text>
+  <text class="s" x="316" y="220"><tspan class="num">~507k</tspan> filters → <tspan class="num">15,629</tspan> DNR rules</text>
   <path class="edge" d="M456,232 L456,246" marker-end="url(#a)"/>
 
   <rect class="box" x="304" y="248" width="304" height="112" rx="8"/>

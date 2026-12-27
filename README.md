@@ -9,7 +9,7 @@
   <img alt="Android" src="https://img.shields.io/badge/Android-Kotlin%20%2B%20Compose-3DDC84?logo=android&logoColor=white">
   <img alt="iOS" src="https://img.shields.io/badge/iOS-SwiftUI%20%2B%20Safari-000000?logo=apple&logoColor=white">
   <img alt="Compiler" src="https://img.shields.io/badge/compiler-Python%203-3776AB?logo=python&logoColor=white">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-323%20passing-2ea44f">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-343%20passing-2ea44f">
   <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue">
 </p>
 
@@ -24,6 +24,9 @@ NullRoute compiles the community-maintained lists that power uBlock Origin and A
 | **Windows / Linux** | Electron (Chromium) browser that applies the extension's rulesets, CSS and scriptlets | What the extension blocks, plus cloaked trackers uncloaked live; per-site shields |
 | **iOS / Safari** | Four Safari content-blocker extensions (WebKit rule lists) | Network requests and element hiding in Safari |
 
+<p align="center">
+  <img src="docs/android.webp" alt="The Android browser: new tab page, shields for one site, open tabs, and protection for other apps">
+</p>
 <p align="center">
   <img src="docs/popup-advanced.png" width="300" alt="Chrome extension popup with per-site advanced controls">
   &nbsp;
@@ -89,7 +92,7 @@ flowchart LR
   V -->|"CSS selectors in Chromium"| V
   V -->|"WebKit regex dialect"| V
   V -->|"canary domains, rule budget"| V
-  V --> T1["chrome/<br/>6 DNR rulesets, 15,623 rules"]
+  V --> T1["chrome/<br/>6 DNR rulesets, 15,629 rules"]
   V --> T2["cosmetic/<br/>33k selectors"]
   V --> T3["scriptlets/<br/>4,862 rules"]
   V --> T4["params/<br/>click-ID stripping"]
@@ -294,7 +297,8 @@ A failed test in CI stops the publish, so a list update that would block an esse
 
 - **Parses Adblock Plus syntax**: `||domain^`, anchors, wildcards, `$third-party`, `$domain=`, `$denyallow`, `$important`, `$match-case`, `@@` exceptions, `$document`/`$elemhide`/`$generichide`, and `##` / `#@#` cosmetic filters.
 - **Parses uBlock Origin extensions**: `##+js(...)` scriptlets with aliases, escaped arguments, per-site exceptions and `#@#+js()` disables, plus `$removeparam` for link-tracking stripping.
-- **Folds domain filters.** Every `||domain^` filter sharing the same options merges into one DNR rule with a `requestDomains` list. About 507,000 network filters and domain entries become **15,623 Chrome rules**, so all six rulesets fit inside Chrome's guaranteed 30,000-rule static budget. The 298,178-line CNAME-cloaking list alone folds into 135 rules.
+- **Adds a few rules of its own** (`data/nullroute-extra.txt`) for ad loaders that change their domain every few days: they are recognised by the shape of their address, each checked against 227,054 real requests for false alarms.
+- **Folds domain filters.** Every `||domain^` filter sharing the same options merges into one DNR rule with a `requestDomains` list. About 507,000 network filters and domain entries become **15,629 Chrome rules**, so all six rulesets fit inside Chrome's guaranteed 30,000-rule static budget. The 298,178-line CNAME-cloaking list alone folds into 135 rules.
 - **Validates every CSS selector in Chromium** (`CSSStyleSheet.insertRule` via Playwright). One invalid selector in a grouped `a, b, c {}` rule silently disables the whole group, and on Safari it breaks the entire content blocker.
 - **Translates ABP patterns to WebKit's regex dialect**, which has no `|` alternation and no `{n,m}`. A validator mirrors WebKit's URL-filter parser.
 - **Exports only exact domain filters to DNS**: `||domain^` with no options, plus hosts entries. A filter like `||cdn.site.com^$third-party` is excluded, because a resolver can't know whether a lookup is third-party.
@@ -336,7 +340,7 @@ A web browser first, and protection for the rest of the phone when you want it.
 - **Its own rule engine** (`FilterPack` in `android/core`). Every request a page makes is checked against the same lists the extension uses, with their conditions: request type, third party, `$domain`, `$denyallow`, `$method`, `$popup`, exceptions and `$important`. It also covers service workers.
 - **Blocked without looking blocked.** Stopped requests get an empty answer, and the ad loaders that sites and players probe for (AdSense, Google Publisher Tag, the IMA video SDK, Prebid and others) get a stand-in that does nothing. Walls that still ask you to turn off your ad blocker are recognised by what they say and removed.
 - **Page fixes come first.** A document-start script runs the site's scriptlets and hides ad slots before the page's own code. It asks only for the generic hiding rules whose class or id is really on the page, and it talks to the app over a bridge with a random name that is gone before the page can look for it.
-- **Pop-unders, click layers and redirects.** A new window opens only if it goes where the tapped link said, stays on the site, or belongs to a sign-in or payment provider. A page can't send its own tab to an advertiser either. What was stopped is counted, with one tap to open it anyway.
+- **Pop-unders, click layers and redirects.** A new window opens only if it goes where the tapped link said, stays on the site, or belongs to a sign-in or payment provider. A page can't send its own tab to an advertiser either. Loaders that pop-under networks paste straight into a page, and that hop to a new domain whenever one is blocked, are recognised by their code and never run. What was stopped is counted, with one tap to open it anyway.
 - **Connections.** HTTPS first, with a question before falling back to HTTP; click IDs stripped from addresses; third-party cookies off; Global Privacy Control; fingerprint noise; dangerous sites checked on the phone (see [private reputation lookups](#private-reputation-lookups)). A bad certificate stops the page, while one deep inside a page costs only that part.
 - **What a browser is expected to do.** Address bar at the bottom that steps aside while you read, tab grid with previews and undo, private tabs in a throwaway profile, completion from history and bookmarks, find in page, downloads, desktop site, full-screen video, links from other apps, use as the default browser, and tabs that survive a restart.
 - **Per-site shields** behind the null sign in the address bar: what was stopped on this page, and a switch for a site that misbehaves.
@@ -375,7 +379,7 @@ Chromium with tabs, searchable history and per-site shields, blocking with the e
 | | |
 |---|---|
 | Source lines parsed | ~558,000 filter lines + ~1.26M threat-feed lines |
-| Chrome DNR rules (6 rulesets) | **15,623** (budget: 30,000 guaranteed) |
+| Chrome DNR rules (6 rulesets) | **15,629** (budget: 30,000 guaranteed) |
 | CNAME-cloaked subdomains | 298,178 lines folded into **135** rules |
 | Scriptlets | 4,862 rules on 3,131 sites |
 | Cosmetic selectors | 13,673 generic + 19,195 site-specific |
@@ -383,7 +387,7 @@ Chromium with tabs, searchable history and per-site shields, blocking with the e
 | Safari rule lists | 110,484 · 104,782 · 49,425 · 8,046 (cap: 150,000 each) |
 | Reputation | 1,214,828 domains → **2.0 MB** prefix set (13.3 bits each) + 4,096 shards of ~300 entries |
 | Reputation privacy | ~1 in 1,300 clean names cause a shard request (2.8 × 10⁻⁴ per hashed name); the rest never leave the device |
-| Android browser rules | 25,193 request filters, 25,138 hiding selectors and fixes for 3,140 sites in one **2.3 MB** file; **~13 µs per request** (JVM benchmark) |
+| Android browser rules | 25,200 request filters, 25,138 hiding selectors and fixes for 3,140 sites in one **2.3 MB** file; **~13 µs per request** (JVM benchmark) |
 | Android browser reach | **100,297** of the 227,054 requests in Brave's [benchmark set](https://github.com/brave/adblock-rust) stopped, against 57,490 with host names alone; same verdict as [Ghostery's engine](https://github.com/ghostery/adblocker) on 98.5% |
 | Android domain set | **1.1 MB** heap for 141,489 names, ~450 ns per lookup (JVM benchmark) |
 | DGA detector | 35.3% of DGA domains blocked at 0.14% false positives |
@@ -395,11 +399,11 @@ Figures are from the build on 26 December 2026; the lists change daily.
 
 | Suite | Tests | What it proves |
 |---|---|---|
-| `compiler/tests` | 85 | ABP parsing edge cases, rule folding, the Android rule pack and host set, Safari regex semantics checked against real URLs, WebKit dialect validation, canary domains, Chrome budget, `report.json` hashes, DGA model; reputation: Rice coding round trips, feed guards, a reference client that finds real phishing entries and their subdomains, prefix collisions cleared by the shard, and that no canary is listed |
+| `compiler/tests` | 101 | ABP parsing edge cases, rule folding, the Android rule pack and host set, NullRoute's own loader rules, Safari regex semantics checked against real URLs, WebKit dialect validation, canary domains, Chrome budget, `report.json` hashes, DGA model; reputation: Rice coding round trips, feed guards, a reference client that finds real phishing entries and their subdomains, prefix collisions cleared by the shard, and that no canary is listed |
 | `extension/tests/*.test.mjs`, `android/web-tests/*.mjs` | 24 (Node) | Per-site settings model and DNR rule generation; scriptlets; the stand-ins for ad loaders and the ad-wall remover; the JS reputation client against the shipped data (clean sites almost never contact the server, broken shards fail open); cross-site detector: identifier shapes, benign values skipped, flags only on two different sites, and persisted state holds only salted hashes |
 | `extension/tests/test_e2e.py` | 25 (Chromium) | Loads the real extension, maps every hostname to local HTTP and HTTPS servers with `--host-resolver-rules`, and checks **which requests actually left the browser**: every list, CNAME-cloaked subdomains, click-ID stripping, uBlock scriptlets running before page scripts, cosmetic hiding, allowlisting, custom filters, pause, per-list toggles, the element picker, Chrome's `isRegexSupported` on every regex rule, and all per-site controls. **Reputation**: a tampered update is refused, a listed site gets the warning, the only server request is a 12-bit bucket, "continue" works, a prefix collision is cleared and loads, a clean site makes no request. **Cross-site**: a pixel receiving one ID from two sites is flagged but not blocked until opted in, a third party with per-site IDs is never flagged |
 | `android/core` | 75 (JUnit) | The rule engine gives the same answers as the Python compiler's reference on a shared sample pack: types, third parties, exceptions, pop-ups, stand-ins, hiding rules; damaged packs are refused. Packets from **scapy** and **dnslib** parse correctly; CNAME uncloaking and pointer loops; **real UDP forwarding** with spoofed-ID rejection and failover; the DGA detector reproduces Python's scores; the Kotlin reputation client decodes the shipped prefix set, finds real feed entries, sinkholes a phishing domain end to end while a clean name resolves, and fails open on truncated or wrong-bucket shards; the SNI parser reads **real ClientHellos from the JDK's TLS stack** at every split point and across two records; the TCP relay carries a 300 KB response through real sockets with flow control, resets a blocked SNI before the server sees a byte, blocks by HTTP Host, retransmits a missed segment, resets refused and unknown connections, relays UDP and drops QUIC; hard-coded resolvers are filtered only in full-tunnel mode |
-| `android/web-tests/test_page.py` | 12 (Chromium) | The Android browser's page script in a real page: it runs before the page, leaves nothing the page can find, hides slots as they appear, defuses redirects and click layers |
+| `android/web-tests/test_page.py` | 16 (Chromium) | The Android browser's page script in a real page: it runs before the page, leaves nothing the page can find, hides slots as they appear but isn't fooled by baits, takes away click layers and stops pasted pop-under loaders |
 | `android/e2e` | 29 on Android 15 and 29 on Android 17 (emulator) | The whole app against a hostile local web with ad hosts, trackers, bad certificates and an ad-blocker wall: **which requests reached the ad servers** (none), pop-unders, click layers and forced redirects, sign-in windows, certificate errors, HTTP-only sites, typing and completion, tabs, previews, undo, private tabs, downloads, find, rotation, dark mode, tabs surviving a kill, the VPN blocking a tracker for another app, and the shrunk release build |
 | `browser/tests` | 73 (Node + Electron) | Rule matching as Chrome does it, click-ID stripping, CNAME uncloaking, list updates that refuse damaged files, per-site shields, settings, LAN sync; in the real browser: blocking, hiding, scriptlets, pop-up limits, downloads, crash and error pages |
 
