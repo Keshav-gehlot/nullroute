@@ -65,7 +65,7 @@ import java.util.concurrent.atomic.AtomicLong
  * everything else is relayed to the real resolver over a socket protected from
  * the tunnel.
  *
- * Full-tunnel mode (opt-in, "Inspect all connections") routes everything:
+ * Full-tunnel mode (opt-in, "Check every connection") routes everything:
  * DNS to any address is filtered, and TCP/UDP flows are re-originated by
  * [FlowRelay], which refuses connections whose TLS SNI or HTTP Host is
  * blocked. NullRoute's own traffic (list updates, reputation shards) is

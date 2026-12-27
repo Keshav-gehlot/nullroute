@@ -32,4 +32,6 @@ time.sleep(5)
 phone.tap("open tabs", exact=False)
 time.sleep(1.5)
 phone.shot("32-real-tabs")
-print("crashes:", adb("logcat", "-d", "-b", "crash", timeout=30)[-1500:] or "none")
+crash = adb("logcat", "-d", "-b", "crash", timeout=30)
+# Only ours: the tool that reads the screen crashes on its own way out now and then.
+print("crashes of the app:", crash[-3000:] if PKG in crash else "none", flush=True)

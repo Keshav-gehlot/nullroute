@@ -226,7 +226,7 @@ sequenceDiagram
 
 ### Android: full-tunnel SNI inspection
 
-By default only DNS enters the tunnel. Apps that use their own resolver (DNS-over-HTTPS) or hard-coded IPs bypass any DNS filter, so an opt-in "Inspect all connections" mode routes everything:
+By default only DNS enters the tunnel. Apps that use their own resolver (DNS-over-HTTPS) or hard-coded IPs bypass any DNS filter, so an opt-in mode, **Check every connection**, routes everything:
 
 ```mermaid
 sequenceDiagram
@@ -499,7 +499,7 @@ make test         # compiler tests + Chrome unit and e2e tests
 
 **Chrome:** run `make extension`, open `chrome://extensions`, enable Developer mode, click **Load unpacked** and choose `extension/`.
 
-**Android:** run `make lists`, then open `android/` in Android Studio or run `./gradlew :app:assembleDebug`. Install the APK and browse. To protect other apps as well, open the menu, tap **Protect other apps**, switch it on and accept the VPN prompt; "Inspect all connections" is on the same page. For protection that survives reboots, also enable Always-on VPN for NullRoute in Settings › Network & internet › VPN.
+**Android:** run `make lists`, then open `android/` in Android Studio or run `./gradlew :app:assembleRelease` (without a key of your own it is signed with your computer's debug key; a debug build works too, but is three times the size and slower). Install the APK and browse. To protect other apps as well, open the menu, tap **Protect other apps**, switch it on and accept the VPN prompt; **Check every connection** is on the same page. For protection that survives reboots, also enable Always-on VPN for NullRoute in Settings › Network & internet › VPN.
 
 **iOS:** run `make lists && brew install xcodegen && make ios`, open `ios/NullRoute.xcodeproj`, set your team and run. Then enable the four NullRoute blockers in Settings › Apps › Safari › Extensions.
 

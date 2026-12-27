@@ -155,14 +155,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -e
+          # The shrunk build: a debug build is three times the size and visibly slower.
+          (cd android && ./gradlew :app:assembleRelease)
           SHORT=$(git rev-parse --short HEAD)
-          cp android/app/build/outputs/apk/debug/app-debug.apk "nullroute-android-${SHORT}-debug.apk"
-          sha256sum nullroute-android-*-debug.apk > nullroute-android-debug.apk.sha256
+          APK="nullroute-android-${SHORT}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          sha256sum "$APK" > "$APK.sha256"
           gh release delete android-latest --yes --cleanup-tag 2>/dev/null || true
           gh release create android-latest --target "$GITHUB_SHA" --prerelease --latest=false \
             --title "NullRoute Android (latest build, ${SHORT})" \
-            --notes "Debug build of ${GITHUB_SHA}, built, unit-tested and linted by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Tagged releases (v*) stay the signed ones." \
-            nullroute-android-*-debug.apk nullroute-android-debug.apk.sha256
+            --notes "Built from ${GITHUB_SHA}, unit-tested and linted by ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}. Signed with a key made for this one build, so uninstall an older NullRoute first. Tagged releases (v*) use the project's own key once it has one." \
+            "$APK" "$APK.sha256"
 
   ios:
     name: iOS app (simulator + unsigned device build)
