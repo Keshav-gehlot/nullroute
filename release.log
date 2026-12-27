@@ -1,0 +1,20 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/runner/work/nullroute/nullroute/android/e2e
+collecting ... collected 3 items
+
+test_release.py::test_blocks_like_the_debug_build PASSED                 [ 33%]
+test_release.py::test_ad_blocker_checks_and_settings_work_when_minified PASSED [ 66%]
+test_release.py::test_speed 
+release cold start ms: [2132, 2073, 2067, 2132, 2099, 2101, 2039, 2240] median 2100.0
+release memory: TOTAL PSS:   114712
+12-27 06:07:27.666 12839 12929 I NullRoute: host list after 87 ms
+12-27 06:07:27.680 12839 12930 I NullRoute: page rules after 100 ms
+12-27 06:07:27.734 12839 12927 I NullRoute: phishing list after 154 ms
+12-27 06:07:33.526 12977 13056 I NullRoute: host list after 77 ms
+12-27 06:07:33.587 12977 13057 I NullRoute: page rules after 138 ms
+12-27 06:07:33.686 12977 13055 I NullRoute: phishing list after 237 ms
+PASSED                                       [100%]
+
+======================== 3 passed in 100.93s (0:01:40) =========================

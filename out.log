@@ -1,0 +1,45 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /opt/hostedtoolcache/Python/3.12.16/x64/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/runner/work/nullroute/nullroute/android/e2e
+collecting ... collected 26 items
+
+test_browser.py::test_page_loads_and_fills_the_screen PASSED             [  3%]
+test_browser.py::test_the_bar_steps_aside_while_reading PASSED           [  7%]
+test_browser.py::test_ads_never_leave_the_phone PASSED                   [ 11%]
+test_browser.py::test_shields_can_be_switched_off_for_one_site PASSED    [ 15%]
+test_browser.py::test_typing_an_address_and_a_search PASSED              [ 19%]
+test_browser.py::test_back_and_links_in_new_tabs PASSED                  [ 23%]
+test_browser.py::test_a_link_from_another_app_returns_there PASSED       [ 26%]
+test_browser.py::test_pop_unders_and_click_layers PASSED                 [ 30%]
+test_browser.py::test_a_page_cant_send_the_tab_to_an_advertiser PASSED   [ 34%]
+test_browser.py::test_ad_blocker_checks_are_passed PASSED                [ 38%]
+test_browser.py::test_sign_in_windows_still_open PASSED                  [ 42%]
+test_browser.py::test_confirm_dialogs PASSED                             [ 46%]
+test_browser.py::test_a_bad_certificate_stops_the_page PASSED            [ 50%]
+test_browser.py::test_a_bad_certificate_inside_a_page_only_costs_that_part PASSED [ 53%]
+test_browser.py::test_http_only_sites_ask_first PASSED                   [ 57%]
+test_browser.py::test_full_screen_video PASSED                           [ 61%]
+test_browser.py::test_downloads PASSED                                   [ 65%]
+test_browser.py::test_tab_grid_with_previews PASSED                      [ 69%]
+test_browser.py::test_menu_history_and_settings PASSED                   [ 73%]
+test_browser.py::test_find_in_page PASSED                                [ 76%]
+test_browser.py::test_private_tabs_leave_nothing PASSED                  [ 80%]
+test_browser.py::test_turning_the_phone_keeps_the_page PASSED            [ 84%]
+test_browser.py::test_tabs_come_back_after_the_app_was_killed PASSED     [ 88%]
+test_browser.py::test_dark_mode PASSED                                   [ 92%]
+test_browser.py::test_blocking_in_other_apps PASSED                      [ 96%]
+test_browser.py::test_start_up_and_memory 
+cold start ms: [3150, 2876, 2862, 2729, 2813, 3003] median 2869.0
+memory: TOTAL PSS:   147273
+webview: Current WebView package (name, version): (com.google.android.webview, 149.0.7827.5)
+privacy signal on every request: True | app named in requests: io.github.keshavgehlot.nullroute
+12-27 06:05:44.489 10961 11042 I NullRoute: page rules after 51 ms
+12-27 06:05:44.582 10961 11041 I NullRoute: host list after 144 ms
+12-27 06:05:44.587 10961 11040 I NullRoute: phishing list after 148 ms
+12-27 06:05:50.790 11086 11151 I NullRoute: host list after 129 ms
+12-27 06:05:50.801 11086 11154 I NullRoute: phishing list after 140 ms
+12-27 06:05:50.810 11086 11152 I NullRoute: page rules after 150 ms
+PASSED                         [100%]
+
+======================== 26 passed in 513.60s (0:08:33) ========================
